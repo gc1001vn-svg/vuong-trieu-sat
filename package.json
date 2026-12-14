@@ -1,0 +1,21 @@
+{
+  "name": "vuong-trieu-sat",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build && node scripts/generate-sw-precache.mjs",
+    "build:single": "vite build --config vite.single.config.ts && node scripts/build-singlefile.mjs",
+    "build:all": "npm run build && npm run build:single",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.5",
+    "vite-plugin-singlefile": "^2.0.3",
+    "vitest": "^2.1.8"
+  }
+}
