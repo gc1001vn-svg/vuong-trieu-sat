@@ -642,77 +642,92 @@ export function mountBattleScreen(params: {
     isBusyAnimating = true;
     renderHud();
 
-    const maxSteps = Math.max(12, state.units.length * 3 + 10);
-    for (let step = 0; step < maxSteps && !destroyed && !state.winner; step++) {
-      const action = planNextAiAction(state);
-      if (!action) break;
+    try {
+      const maxSteps = Math.max(12, state.units.length * 3 + 10);
+      for (let step = 0; step < maxSteps && !destroyed && !state.winner; step++) {
+        const action = planNextAiAction(state);
+        if (!action) break;
 
-      const delay = params.getSaveData().settings.aiSpeed === 2 ? 150 : 340;
-      await new Promise((r) => setTimeout(r, delay));
-      if (destroyed) return;
+        const delay = params.getSaveData().settings.aiSpeed === 2 ? 120 : 280;
+        await new Promise((r) => setTimeout(r, delay));
+        if (destroyed) return;
 
-      if (
-        (action.kind === 'move_attack' ||
+        if (
+          action.kind === 'move_attack' ||
           action.kind === 'move_capture' ||
           action.kind === 'move_build' ||
-          action.kind === 'move_wait')
-      ) {
-        const u = state.units.find((x) => x.id === action.unitId);
-        if (u && (u.col !== action.dest.col || u.row !== action.dest.row)) {
-          const path = findShortestPath(state, u.id, action.dest) ?? [
-            { col: u.col, row: u.row },
-            action.dest,
-          ];
-          await renderer.animateUnitPath(u.id, path, params.getSaveData().settings.aiSpeed === 2 ? 130 : 230);
-          if (destroyed) return;
+          action.kind === 'move_wait'
+        ) {
+          const u = state.units.find((x) => x.id === action.unitId);
+          if (u && (u.col !== action.dest.col || u.row !== action.dest.row)) {
+            const path = findShortestPath(state, u.id, action.dest) ?? [
+              { col: u.col, row: u.row },
+              action.dest,
+            ];
+            await renderer.animateUnitPath(
+              u.id,
+              path,
+              params.getSaveData().settings.aiSpeed === 2 ? 120 : 220,
+            );
+            if (destroyed) return;
+          }
+        }
+
+        const prevState = state;
+        const res = executeAiAction(state, action);
+        state = res.state;
+        renderer.setState(state, false);
+
+        if (action.kind === 'spell') {
+          params.sfx.play('magic');
+          renderer.triggerVfx(
+            action.spellId === 'meteor_rain'
+              ? 'meteor'
+              : action.spellId === 'frost_storm'
+                ? 'frost'
+                : 'heal',
+            action.target,
+          );
+        } else if (action.kind === 'move_attack') {
+          params.sfx.play('sword');
+          renderer.triggerVfx('slash', action.target);
+        } else if (action.kind === 'move_build') {
+          params.sfx.play('build');
+          renderer.triggerVfx('build_dust', action.build.target);
+        } else if (action.kind === 'recruit') {
+          params.sfx.play('build');
+          renderer.triggerVfx('build_dust', action.coord);
+        }
+
+        // Guard stalled step
+        if (state === prevState) {
+          if ('unitId' in action) {
+            state = waitUnit(state, action.unitId);
+          } else {
+            break;
+          }
+        }
+
+        if (state.winner) {
+          isBusyAnimating = false;
+          commitState(state);
+          return;
         }
       }
 
-      const prevState = state;
-      const res = executeAiAction(state, action);
-      state = res.state;
-      renderer.setState(state, false);
-
-      if (action.kind === 'spell') {
-        params.sfx.play('magic');
-        renderer.triggerVfx(
-          action.spellId === 'meteor_rain'
-            ? 'meteor'
-            : action.spellId === 'frost_storm'
-              ? 'frost'
-              : 'heal',
-          action.target,
-        );
-      } else if (action.kind === 'move_attack') {
-        params.sfx.play('sword');
-        renderer.triggerVfx('slash', action.target);
-      } else if (action.kind === 'move_build') {
-        params.sfx.play('build');
-        renderer.triggerVfx('build_dust', action.build.target);
-      } else if (action.kind === 'recruit') {
-        params.sfx.play('build');
-        renderer.triggerVfx('build_dust', action.coord);
-      }
-
-      // Guard stalled step
-      if (state === prevState && 'unitId' in action) {
-        state = waitUnit(state, action.unitId);
-      }
-
-      if (state.winner) {
-        isBusyAnimating = false;
-        commitState(state);
-        return;
+      if (destroyed) return;
+      const nextTurn = endTurn(state);
+      isBusyAnimating = false;
+      selectedCoord = null;
+      selectedUnitId = null;
+      commitState(nextTurn.state);
+      playTurnStartVfx(nextTurn.events);
+    } finally {
+      isBusyAnimating = false;
+      if (!destroyed) {
+        renderHud();
       }
     }
-
-    if (destroyed) return;
-    const nextTurn = endTurn(state);
-    isBusyAnimating = false;
-    selectedCoord = null;
-    selectedUnitId = null;
-    commitState(nextTurn.state);
-    playTurnStartVfx(nextTurn.events);
   };
 
   renderer.onTileTap(async (coord) => {

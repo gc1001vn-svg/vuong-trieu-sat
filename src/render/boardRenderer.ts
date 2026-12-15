@@ -81,6 +81,8 @@ export class BoardRenderer {
   private isDragging = false;
   private lastPinchDist = 0;
   private destroyed = false;
+  private needsInitialCenter = false;
+  private resizeObserver: ResizeObserver | null = null;
 
   constructor(canvas: HTMLCanvasElement, atlas: SpriteAtlas) {
     this.canvas = canvas;
@@ -102,7 +104,14 @@ export class BoardRenderer {
   setState(state: BattleState, recenter = false): void {
     this.state = state;
     if (recenter) {
-      this.centerCamera();
+      const rect = this.canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        this.resize();
+        this.centerCamera();
+        this.needsInitialCenter = false;
+      } else {
+        this.needsInitialCenter = true;
+      }
     }
   }
 
@@ -176,15 +185,25 @@ export class BoardRenderer {
   animateUnitPath(unitId: string, path: Coord[], durationMs = 260): Promise<void> {
     if (path.length <= 1) return Promise.resolve();
     return new Promise((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(safetyTimer);
+        this.unitAnims.delete(unitId);
+        resolve();
+      };
+
+      const safetyTimer = window.setTimeout(finish, durationMs + 140);
       const start = performance.now();
       const totalSegs = path.length - 1;
 
       const step = (now: number) => {
-        if (this.destroyed) {
-          resolve();
+        if (settled || this.destroyed) {
+          finish();
           return;
         }
-        const t = Math.min(1, (now - start) / durationMs);
+        const t = Math.max(0, Math.min(1, (now - start) / durationMs));
         const scaled = t * totalSegs;
         const idx = Math.min(totalSegs - 1, Math.floor(scaled));
         const localT = scaled - idx;
@@ -196,8 +215,7 @@ export class BoardRenderer {
         });
 
         if (t >= 1) {
-          this.unitAnims.delete(unitId);
-          resolve();
+          finish();
         } else {
           requestAnimationFrame(step);
         }
@@ -209,12 +227,25 @@ export class BoardRenderer {
 
   resize = (): void => {
     const rect = this.canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return;
+    if (rect.width <= 0 || rect.height <= 0) return;
     this.dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.cssW = rect.width;
-    this.cssH = rect.height;
-    this.canvas.width = Math.round(rect.width * this.dpr);
-    this.canvas.height = Math.round(rect.height * this.dpr);
+    const targetW = Math.round(rect.width * this.dpr);
+    const targetH = Math.round(rect.height * this.dpr);
+    if (
+      this.canvas.width !== targetW ||
+      this.canvas.height !== targetH ||
+      this.cssW !== rect.width ||
+      this.cssH !== rect.height
+    ) {
+      this.cssW = rect.width;
+      this.cssH = rect.height;
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+    }
+    if (this.needsInitialCenter && this.state) {
+      this.needsInitialCenter = false;
+      this.centerCamera();
+    }
   };
 
   private handlePointerDown = (e: PointerEvent): void => {
@@ -295,6 +326,10 @@ export class BoardRenderer {
 
   private bindEvents(): void {
     window.addEventListener('resize', this.resize);
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(() => this.resize());
+      this.resizeObserver.observe(this.canvas);
+    }
     this.canvas.addEventListener('pointerdown', this.handlePointerDown);
     this.canvas.addEventListener('pointermove', this.handlePointerMove);
     this.canvas.addEventListener('pointerup', this.handlePointerUp);
@@ -305,6 +340,7 @@ export class BoardRenderer {
   destroy(): void {
     this.destroyed = true;
     cancelAnimationFrame(this.rafId);
+    this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.resize);
     this.canvas.removeEventListener('pointerdown', this.handlePointerDown);
     this.canvas.removeEventListener('pointermove', this.handlePointerMove);
@@ -324,6 +360,7 @@ export class BoardRenderer {
   };
 
   private render(): void {
+    this.resize();
     const ctx = this.ctx;
     ctx.save();
     ctx.scale(this.dpr, this.dpr);

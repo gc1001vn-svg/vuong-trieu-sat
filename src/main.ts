@@ -203,3 +203,15 @@ function startBattle(battle: BattleState): void {
 // Preload 3D miniature sprites and render UI immediately
 void atlas.loadAll();
 showMainMenu();
+
+if (
+  'serviceWorker' in navigator &&
+  !document.documentElement.dataset.singlefile &&
+  (location.protocol === 'https:' ||
+    location.hostname === 'localhost' ||
+    location.hostname === '127.0.0.1')
+) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  });
+}
