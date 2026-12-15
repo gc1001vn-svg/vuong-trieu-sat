@@ -1,4 +1,4 @@
-import { ARMORY_CONFIG, TERRAIN_CONFIG, UNIT_CONFIG } from '../engine/constants';
+import { ARMORY_CONFIG, STRUCTURE_CONFIG, TERRAIN_CONFIG, UNIT_CONFIG } from '../engine/constants';
 import type {
   ArmoryBranch,
   ArmoryState,
@@ -13,6 +13,7 @@ export const STORAGE_KEY = 'vts_save_v1';
 const VALID_UNIT_TYPES = new Set(Object.keys(UNIT_CONFIG));
 const VALID_GUARD_TYPES = new Set(Object.keys(UNIT_CONFIG).filter((t) => t !== 'commander'));
 const VALID_TILE_TYPES = new Set(Object.keys(TERRAIN_CONFIG));
+const VALID_STRUCTURE_TYPES = new Set(Object.keys(STRUCTURE_CONFIG));
 
 function createDefaultArmory(): ArmoryState {
   return {
@@ -91,6 +92,22 @@ function isFactionRecordFinite(rec: unknown): boolean {
   return isObject(rec) && isFiniteNonNeg(rec.player) && isFiniteNonNeg(rec.enemy);
 }
 
+function isMissionStarsValid(stars: unknown): stars is Record<number, number> {
+  if (!isObject(stars)) return false;
+  return Object.entries(stars).every(([k, v]) => {
+    const idx = Number(k);
+    return (
+      Number.isInteger(idx) &&
+      idx >= 0 &&
+      idx <= 9 &&
+      typeof v === 'number' &&
+      Number.isInteger(v) &&
+      v >= 0 &&
+      v <= 3
+    );
+  });
+}
+
 function isRoyalGuardValid(guard: unknown): guard is CampaignProgress['royalGuard'] {
   if (!Array.isArray(guard) || guard.length > 3) return false;
   return guard.every(
@@ -159,7 +176,31 @@ function isBattleValid(battle: unknown): battle is BattleState {
     }
   }
 
-  if (!Array.isArray(battle.units) || !Array.isArray(battle.structures)) return false;
+  if (!Array.isArray(battle.structures)) return false;
+  for (const s of battle.structures) {
+    if (
+      !isObject(s) ||
+      typeof s.id !== 'string' ||
+      typeof s.type !== 'string' ||
+      !VALID_STRUCTURE_TYPES.has(s.type) ||
+      (s.owner !== 'player' && s.owner !== 'enemy') ||
+      !Number.isInteger(s.col) ||
+      !Number.isInteger(s.row) ||
+      (s.col as number) < 0 ||
+      (s.col as number) >= w ||
+      (s.row as number) < 0 ||
+      (s.row as number) >= h ||
+      !isFiniteNonNeg(s.hp) ||
+      !isFiniteNonNeg(s.maxHp) ||
+      (s.maxHp as number) <= 0 ||
+      !isFiniteNonNeg(s.def) ||
+      (s.turnsRemaining !== null && s.turnsRemaining !== undefined && !isFiniteNonNeg(s.turnsRemaining))
+    ) {
+      return false;
+    }
+  }
+
+  if (!Array.isArray(battle.units)) return false;
   for (const u of battle.units) {
     if (
       !isObject(u) ||
@@ -169,8 +210,26 @@ function isBattleValid(battle: unknown): battle is BattleState {
       (u.faction !== 'player' && u.faction !== 'enemy') ||
       !Number.isInteger(u.col) ||
       !Number.isInteger(u.row) ||
+      (u.col as number) < 0 ||
+      (u.col as number) >= w ||
+      (u.row as number) < 0 ||
+      (u.row as number) >= h ||
       !isFiniteNonNeg(u.hp) ||
-      !isFiniteNonNeg(u.maxHp)
+      !isFiniteNonNeg(u.maxHp) ||
+      (u.maxHp as number) <= 0 ||
+      !isFiniteNonNeg(u.atk) ||
+      !isFiniteNonNeg(u.def) ||
+      !isFiniteNonNeg(u.move) ||
+      !isFiniteNonNeg(u.xp) ||
+      (u.rank !== 0 && u.rank !== 1 && u.rank !== 2) ||
+      !isFiniteNonNeg(u.morale) ||
+      (u.morale as number) > 100 ||
+      typeof u.moved !== 'boolean' ||
+      typeof u.acted !== 'boolean' ||
+      typeof u.atkBuffBonus !== 'number' ||
+      !Number.isFinite(u.atkBuffBonus) ||
+      typeof u.moveBuffBonus !== 'number' ||
+      !Number.isFinite(u.moveBuffBonus)
     ) {
       return false;
     }
@@ -190,7 +249,7 @@ export function validateSaveData(raw: unknown): SaveData | null {
     !isFiniteNonNeg(p.medals) ||
     !Number.isInteger(p.commanderLevel) ||
     !isFiniteNonNeg(p.commanderXp) ||
-    !isObject(p.missionStars) ||
+    !isMissionStarsValid(p.missionStars) ||
     !isArmoryValid(p.armory) ||
     !isRoyalGuardValid(p.royalGuard)
   ) {

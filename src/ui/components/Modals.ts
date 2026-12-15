@@ -16,7 +16,7 @@ export function renderQuickRefModal(onClose: () => void): HTMLElement {
     <div class="drawer-sheet">
       <div class="drawer-head">
         <h3>📖 Cẩm Nang Sa Bàn</h3>
-        <button type="button" class="btn-bronze" data-act="close" style="min-height:38px;padding:4px 12px;">Đóng</button>
+        <button type="button" class="btn-bronze" data-act="close" style="padding:4px 12px;">Đóng</button>
       </div>
       <div class="panel-card">
         <div class="option-item-title">⚔️ Tam Giác Khắc Chế</div>
@@ -66,7 +66,7 @@ export function renderSettingsModal(
     sheet.innerHTML = `
       <div class="drawer-head">
         <h3>⚙️ Cài Đặt & Sao Lưu</h3>
-        <button type="button" class="btn-bronze" data-act="close" style="min-height:38px;padding:4px 12px;">Đóng</button>
+        <button type="button" class="btn-bronze" data-act="close" style="padding:4px 12px;">Đóng</button>
       </div>
       <div class="option-item">
         <div class="option-item-meta">

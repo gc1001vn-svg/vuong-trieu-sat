@@ -895,7 +895,7 @@ export function mountBattleScreen(params: {
       <div class="drawer-sheet">
         <div class="drawer-head">
           <h3>☰ Tùy Chọn Trận Đấu</h3>
-          <button type="button" class="btn-bronze" data-act="close" style="min-height:38px;padding:4px 12px;">Đóng</button>
+          <button type="button" class="btn-bronze" data-act="close" style="padding:4px 12px;">Đóng</button>
         </div>
         <div class="dock-sub">${escapeHtml(state.briefing)}</div>
         <button type="button" class="btn-bronze" data-act="guide">📖 Cẩm Nang Khắc Chế & Luật</button>

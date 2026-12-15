@@ -154,6 +154,35 @@ describe('Offline Save Manager & Base64 Backup', () => {
       importSaveCode(Buffer.from(JSON.stringify(badBattle), 'utf-8').toString('base64')).ok,
     ).toBe(false);
 
+    // Crafted missionStars XSS payload or non-integer star value
+    const badStars = structuredClone(original);
+    (badStars.progress.missionStars as Record<string, unknown>)['0'] = '<img src=x onerror=alert(1)>';
+    expect(
+      importSaveCode(Buffer.from(JSON.stringify(badStars), 'utf-8').toString('base64')).ok,
+    ).toBe(false);
+
+    // Malformed structure entry in activeBattle
+    const badStruct = structuredClone(original);
+    (badStruct.activeBattle!.structures as unknown[]).push({ type: 'invalid_tower', owner: 'player', col: 1, row: 1, hp: 5, maxHp: 5 });
+    expect(
+      importSaveCode(Buffer.from(JSON.stringify(badStruct), 'utf-8').toString('base64')).ok,
+    ).toBe(false);
+
+    // Out-of-bounds unit or NaN unit stats in activeBattle
+    const badUnitBounds = structuredClone(original);
+    badUnitBounds.activeBattle!.units.push(makeUnit('oob', 'swordsman', 'player', 99, 1));
+    expect(
+      importSaveCode(Buffer.from(JSON.stringify(badUnitBounds), 'utf-8').toString('base64')).ok,
+    ).toBe(false);
+
+    const badUnitStat = structuredClone(original);
+    const badU = makeUnit('nanu', 'swordsman', 'player', 1, 1);
+    (badU as unknown as Record<string, unknown>).atk = '<b>5</b>';
+    badUnitStat.activeBattle!.units.push(badU);
+    expect(
+      importSaveCode(Buffer.from(JSON.stringify(badUnitStat), 'utf-8').toString('base64')).ok,
+    ).toBe(false);
+
     // Ensure storage was never mutated by failed imports
     expect(loadSaveData(storage).progress.medals).toBe(99);
   });

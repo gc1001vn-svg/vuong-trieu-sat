@@ -82,7 +82,8 @@ export function castSpell(
   if (state.winner || state.spellUsedThisTurn[faction]) {
     return { state, affectedCoords: [] };
   }
-  if (!state.unlocks.spells.includes(spellId)) {
+  const allowedSpells = faction === 'enemy' ? state.unlocks.aiSpells : state.unlocks.spells;
+  if (!allowedSpells.includes(spellId)) {
     return { state, affectedCoords: [] };
   }
 
