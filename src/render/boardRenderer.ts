@@ -150,6 +150,16 @@ export class BoardRenderer {
 
   zoomBy(factor: number): void {
     this.camera.zoom = Math.max(0.52, Math.min(1.85, this.camera.zoom * factor));
+    this.clampCamera();
+  }
+
+  private clampCamera(): void {
+    if (!this.state) return;
+    const mid = gridToIso((this.state.width - 1) / 2, (this.state.height - 1) / 2, 0);
+    const maxSpanX = (this.state.width + this.state.height) * (TILE_W / 4) + 80;
+    const maxSpanY = (this.state.width + this.state.height) * (TILE_H / 4) + 120;
+    this.camera.x = Math.max(mid.x - maxSpanX, Math.min(mid.x + maxSpanX, this.camera.x));
+    this.camera.y = Math.max(mid.y - maxSpanY, Math.min(mid.y + maxSpanY, this.camera.y));
   }
 
   triggerVfx(kind: VfxKind, coord: Coord, popupText?: string, popupColor = '#ffffff'): void {
@@ -279,6 +289,7 @@ export class BoardRenderer {
       if (this.isDragging) {
         this.camera.x -= (next.x - prev.x) / this.camera.zoom;
         this.camera.y -= (next.y - prev.y) / this.camera.zoom;
+        this.clampCamera();
       }
     } else if (this.activePointers.size === 2) {
       const pts = Array.from(this.activePointers.values());

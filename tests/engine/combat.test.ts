@@ -78,5 +78,15 @@ describe('Combat & Counterattack Engine', () => {
 
     expect(previewCombat(state, 'a1', { col: 4, row: 2 }).counterDamage).toBe(2);
     expect(previewCombat(state, 's1', { col: 4, row: 2 }).counterDamage).toBe(0);
+
+    // Attacker dying from Watchtower counterattack increments losses and clears capturingUnitId
+    state.tiles[2][2] = makeTile(2, 2, 'village', 'enemy');
+    state.tiles[2][2].capturePoints = 10;
+    state.tiles[2][2].capturingUnitId = 'a2';
+    state.units.push(makeUnit('a2', 'archer', 'player', 2, 2, { hp: 2 }));
+    const killedRes = executeAttack(state, 'a2', { col: 4, row: 2 });
+    expect(killedRes.state.playerLosses).toBe(1);
+    expect(killedRes.state.tiles[2][2].capturingUnitId).toBeNull();
+    expect(killedRes.state.tiles[2][2].capturePoints).toBe(20);
   });
 });

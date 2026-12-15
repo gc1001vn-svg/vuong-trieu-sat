@@ -140,6 +140,20 @@ describe('Offline Save Manager & Base64 Backup', () => {
     ).toString('base64');
     expect(importSaveCode(missingFieldsCode).ok).toBe(false);
 
+    // Invalid royalGuard unit type or NaN medals
+    const badGuard = structuredClone(original);
+    (badGuard.progress.royalGuard as unknown[]).push({ type: 'dragon', xp: 99, rank: 1 });
+    expect(
+      importSaveCode(Buffer.from(JSON.stringify(badGuard), 'utf-8').toString('base64')).ok,
+    ).toBe(false);
+
+    // Mismatched tiles dimensions or missing rage/armory in activeBattle
+    const badBattle = structuredClone(original);
+    badBattle.activeBattle!.tiles = [];
+    expect(
+      importSaveCode(Buffer.from(JSON.stringify(badBattle), 'utf-8').toString('base64')).ok,
+    ).toBe(false);
+
     // Ensure storage was never mutated by failed imports
     expect(loadSaveData(storage).progress.medals).toBe(99);
   });

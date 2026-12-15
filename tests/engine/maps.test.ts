@@ -81,6 +81,37 @@ describe('Campaign Maps (10 Missions)', () => {
       expect(playerCmds).toHaveLength(1);
       expect(enemyCmds).toHaveLength(1);
 
+      // Verify pre-placed structures sit on allowedTiles and never overlap impassable units or duplicate tiles
+      const structKeys = new Set<string>();
+      for (const s of m.structures) {
+        const key = `${s.col},${s.row}`;
+        expect(structKeys.has(key), `M${i + 1} duplicate structure at ${key}`).toBe(false);
+        structKeys.add(key);
+
+        const tile = m.tiles[s.row][s.col];
+        expect(
+          TERRAIN_CONFIG[tile.type].capturable,
+          `M${i + 1} structure ${s.type} placed on capturable tile ${tile.type} at ${key}`,
+        ).toBe(false);
+
+        const allowed =
+          s.type === 'barricade'
+            ? ['plains', 'road', 'bridge']
+            : ['plains', 'hill'];
+        expect(
+          allowed.includes(tile.type),
+          `M${i + 1} structure ${s.type} invalid tile ${tile.type} at ${key}`,
+        ).toBe(true);
+
+        const unitOnTile = m.units.find((u) => u.col === s.col && u.row === s.row);
+        if (unitOnTile) {
+          expect(s.type, `M${i + 1} unit ${unitOnTile.type} overlaps impassable ${s.type} at ${key}`).toBe(
+            'barricade',
+          );
+          expect(unitOnTile.faction).toBe(s.owner);
+        }
+      }
+
       expect(checkInfantryBfsConnectivity(m.tiles, m.width, m.height)).toBe(true);
     }
   });

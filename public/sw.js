@@ -6,12 +6,11 @@ self.addEventListener('install', (event) => {
     caches
       .open(CACHE_VERSION)
       .then(async (cache) => {
-        await Promise.allSettled(
+        await Promise.all(
           PRECACHE_URLS.map(async (url) => {
             const res = await fetch(url, { cache: 'reload' });
-            if (res.ok) {
-              await cache.put(url, res);
-            }
+            if (!res.ok) throw new Error(`Precache failed for ${url}: ${res.status}`);
+            await cache.put(url, res);
           }),
         );
       })

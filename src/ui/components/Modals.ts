@@ -7,6 +7,7 @@ import type {
   UserSettings,
 } from '../../engine/types';
 import { exportSaveCode, importSaveCode } from '../../storage/saveManager';
+import { escapeHtml } from '../escapeHtml';
 
 export function renderQuickRefModal(onClose: () => void): HTMLElement {
   const backdrop = document.createElement('div');
@@ -122,7 +123,7 @@ export function renderSettingsModal(
     const msg = sheet.querySelector('#vts-backup-msg') as HTMLElement;
 
     sheet.querySelector('[data-act="export"]')?.addEventListener('click', async () => {
-      const code = exportSaveCode(saveData);
+      const code = exportSaveCode({ ...saveData, settings });
       box.value = code;
       try {
         await navigator.clipboard?.writeText(code);
@@ -135,7 +136,7 @@ export function renderSettingsModal(
     sheet.querySelector('[data-act="import"]')?.addEventListener('click', () => {
       const res = importSaveCode(box.value);
       if (!res.ok) {
-        msg.innerHTML = `<span class="tag-bad">${res.error}</span>`;
+        msg.innerHTML = `<span class="tag-bad">${escapeHtml(res.error)}</span>`;
         return;
       }
       onImportData(res.data);
@@ -249,7 +250,7 @@ export function renderOutcomeModal(
         ${summary.won ? '🏆 CHIẾN THẮNG VANG DỘI!' : '🛡️ THẤT BẠI TẠM THỜI'}
       </div>
       <div style="font-size:22px;color:#fde047;letter-spacing:4px;">${starsText}</div>
-      <div class="dock-sub">${state.title} · Hoàn thành sau ${state.turn} lượt</div>
+      <div class="dock-sub">${escapeHtml(state.title)} · Hoàn thành sau ${state.turn} lượt</div>
 
       <div class="panel-card" style="text-align:left;display:flex;flex-direction:column;gap:6px;">
         <div class="dock-row"><span>🎖️ Huy Hiệu nhận được</span><strong style="color:#fde047;">+${summary.medalsEarned}</strong></div>

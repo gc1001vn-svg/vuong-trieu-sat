@@ -52,6 +52,7 @@ import {
 } from '../components/Modals';
 import { renderRecruitDrawer } from '../components/RecruitDrawer';
 import { renderSpellDrawer } from '../components/SpellDrawer';
+import { escapeHtml } from '../escapeHtml';
 
 export interface BattleScreenController {
   element: HTMLElement;
@@ -123,7 +124,7 @@ export function mountBattleScreen(params: {
       <div class="ai-banner" id="ai-banner" style="display:none;">Đế Chế Sắt đang điều quân...</div>
       <div class="target-mode-banner" id="target-banner" style="display:none;">
         <span id="target-banner-text"></span>
-        <button type="button" class="btn-bronze" id="btn-cancel-target" style="min-height:32px;padding:2px 10px;font-size:12px;">Hủy</button>
+        <button type="button" class="btn-bronze" id="btn-cancel-target" style="min-height:44px;padding:4px 12px;font-size:13px;">Hủy</button>
       </div>
     </div>
 
@@ -319,7 +320,7 @@ export function mountBattleScreen(params: {
     btnEndTurn.classList.toggle('ready-glow', state.currentFaction === 'player' && idlePlayerUnits === 0);
     btnEndTurn.innerHTML =
       idlePlayerUnits > 0
-        ? `Kết<br/>Lượt<span style="font-size:9px;opacity:0.85;">(${idlePlayerUnits})</span>`
+        ? `Kết Lượt<br/><span style="font-size:10px;opacity:0.9;">(${idlePlayerUnits})</span>`
         : 'Kết<br/>Lượt';
 
     // Bottom Dock Context Info & Actions
@@ -510,7 +511,7 @@ export function mountBattleScreen(params: {
       }
     } else {
       dockInfo.innerHTML = `
-        <div class="dock-title">${state.title}</div>
+        <div class="dock-title">${escapeHtml(state.title)}</div>
         <div class="dock-sub">Chạm vào quân ta để di chuyển/xây, hoặc chạm Thành/Doanh Trại để chiêu mộ.</div>
       `;
     }
@@ -896,7 +897,7 @@ export function mountBattleScreen(params: {
           <h3>☰ Tùy Chọn Trận Đấu</h3>
           <button type="button" class="btn-bronze" data-act="close" style="min-height:38px;padding:4px 12px;">Đóng</button>
         </div>
-        <div class="dock-sub">${state.briefing}</div>
+        <div class="dock-sub">${escapeHtml(state.briefing)}</div>
         <button type="button" class="btn-bronze" data-act="guide">📖 Cẩm Nang Khắc Chế & Luật</button>
         <button type="button" class="btn-bronze" data-act="settings">⚙️ Cài Đặt & Mã Sao Lưu</button>
         <button type="button" class="btn-bronze" data-act="rematch">🔄 Đánh Lại Từ Đầu</button>

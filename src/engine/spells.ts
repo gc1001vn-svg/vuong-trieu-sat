@@ -82,6 +82,9 @@ export function castSpell(
   if (state.winner || state.spellUsedThisTurn[faction]) {
     return { state, affectedCoords: [] };
   }
+  if (!state.unlocks.spells.includes(spellId)) {
+    return { state, affectedCoords: [] };
+  }
 
   const cost = getSpellCost(spellId, state.armory[faction]);
   if (state.mana[faction] < cost) {

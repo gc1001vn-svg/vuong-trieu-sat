@@ -354,6 +354,15 @@ export function executeAttack(
 
     if (preview.canCounter) {
       attacker.hp = preview.attackerHpAfter;
+      if (attacker.hp <= 0) {
+        if (attacker.faction === 'player') next.playerLosses += 1;
+        else next.enemyLosses += 1;
+        const tile = next.tiles[attacker.row][attacker.col];
+        if (tile.capturingUnitId === attacker.id) {
+          tile.capturePoints = tile.maxCapturePoints;
+          tile.capturingUnitId = null;
+        }
+      }
     }
 
     if (attacker.hp > 0) {

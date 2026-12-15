@@ -1,4 +1,5 @@
 import type { SaveData } from '../../engine/types';
+import { escapeHtml } from '../escapeHtml';
 
 export interface MainMenuHandlers {
   onContinueBattle: () => void;
@@ -36,7 +37,7 @@ export function renderMainMenu(saveData: SaveData, handlers: MainMenuHandlers): 
               <span>⚔️ Tiếp Tục Trận Đang Đánh</span>
               <span class="badge-pill">Lượt ${active.turn}</span>
             </button>
-            <div class="dock-sub" style="padding:0 4px;margin-top:-6px;">Đang lưu: ${active.title}</div>`
+            <div class="dock-sub" style="padding:0 4px;margin-top:-6px;">Đang lưu: ${escapeHtml(active.title)}</div>`
           : ''
       }
 

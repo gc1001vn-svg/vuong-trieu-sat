@@ -244,10 +244,11 @@ button:disabled {
 .battle-top-hud {
   z-index: 15;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 6px 8px;
+  gap: 5px 8px;
+  padding: 6px 10px;
   background: linear-gradient(180deg, rgba(22, 27, 39, 0.96) 0%, rgba(16, 20, 30, 0.94) 100%);
   border-bottom: 1.5px solid rgba(201, 157, 73, 0.58);
 }
@@ -256,6 +257,7 @@ button:disabled {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
@@ -272,10 +274,11 @@ button:disabled {
   display: flex;
   flex-direction: column;
   line-height: 1.15;
+  white-space: nowrap;
 }
 
 .hud-turn-num {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 800;
   color: var(--border-gold-bright);
 }
@@ -286,9 +289,11 @@ button:disabled {
 }
 
 .hud-resources {
+  order: 3;
+  width: 100%;
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
@@ -321,8 +326,8 @@ button:disabled {
 }
 
 .hud-icon-btn {
-  min-width: 38px;
-  min-height: 38px;
+  min-width: 44px;
+  min-height: 44px;
   padding: 4px 7px;
   border-radius: 8px;
   background: rgba(33, 41, 58, 0.9);

@@ -80,10 +80,10 @@ export function screenToGrid(
         return { col, row };
       }
 
-      // Also check extruded front cliff skirt for elevated tiles
-      if (elev > 0 && dx <= hw) {
+      // Also check extruded front cliff skirt (including 4px lip bordering sunken rivers)
+      if (elev >= 0 && dx <= hw) {
         const lowerEdgeY = center.y + hh * (1 - dx / hw);
-        const skirtBottomY = lowerEdgeY + elev + 4;
+        const skirtBottomY = lowerEdgeY + Math.max(4, elev + 4);
         if (wy >= lowerEdgeY && wy <= skirtBottomY) {
           return { col, row };
         }

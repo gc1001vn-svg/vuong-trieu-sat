@@ -1,4 +1,4 @@
-import { ARMORY_CONFIG } from '../engine/constants';
+import { ARMORY_CONFIG, TERRAIN_CONFIG, UNIT_CONFIG } from '../engine/constants';
 import type {
   ArmoryBranch,
   ArmoryState,
@@ -9,6 +9,10 @@ import type {
 } from '../engine/types';
 
 export const STORAGE_KEY = 'vts_save_v1';
+
+const VALID_UNIT_TYPES = new Set(Object.keys(UNIT_CONFIG));
+const VALID_GUARD_TYPES = new Set(Object.keys(UNIT_CONFIG).filter((t) => t !== 'commander'));
+const VALID_TILE_TYPES = new Set(Object.keys(TERRAIN_CONFIG));
 
 function createDefaultArmory(): ArmoryState {
   return {
@@ -67,28 +71,112 @@ function isObject(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null && !Array.isArray(val);
 }
 
+function isFiniteNonNeg(val: unknown): val is number {
+  return typeof val === 'number' && Number.isFinite(val) && val >= 0;
+}
+
 function isArmoryValid(armory: unknown): armory is ArmoryState {
   if (!isObject(armory)) return false;
   const keys: ArmoryBranch[] = ['infantry', 'cavalry', 'ranged', 'economy', 'magic'];
   return keys.every(
-    (k) => typeof armory[k] === 'number' && Number.isInteger(armory[k]) && (armory[k] as number) >= 0 && (armory[k] as number) <= 3,
+    (k) =>
+      typeof armory[k] === 'number' &&
+      Number.isInteger(armory[k]) &&
+      (armory[k] as number) >= 0 &&
+      (armory[k] as number) <= 3,
+  );
+}
+
+function isFactionRecordFinite(rec: unknown): boolean {
+  return isObject(rec) && isFiniteNonNeg(rec.player) && isFiniteNonNeg(rec.enemy);
+}
+
+function isRoyalGuardValid(guard: unknown): guard is CampaignProgress['royalGuard'] {
+  if (!Array.isArray(guard) || guard.length > 3) return false;
+  return guard.every(
+    (g) =>
+      isObject(g) &&
+      typeof g.type === 'string' &&
+      VALID_GUARD_TYPES.has(g.type) &&
+      isFiniteNonNeg(g.xp) &&
+      (g.rank === 0 || g.rank === 1 || g.rank === 2),
   );
 }
 
 function isBattleValid(battle: unknown): battle is BattleState {
   if (!isObject(battle)) return false;
-  return (
-    typeof battle.id === 'string' &&
-    typeof battle.width === 'number' &&
-    typeof battle.height === 'number' &&
-    typeof battle.turn === 'number' &&
-    (battle.currentFaction === 'player' || battle.currentFaction === 'enemy') &&
-    Array.isArray(battle.tiles) &&
-    Array.isArray(battle.units) &&
-    Array.isArray(battle.structures) &&
-    isObject(battle.gold) &&
-    isObject(battle.mana)
-  );
+  if (
+    typeof battle.id !== 'string' ||
+    typeof battle.title !== 'string' ||
+    typeof battle.briefing !== 'string' ||
+    !Number.isInteger(battle.width) ||
+    !Number.isInteger(battle.height) ||
+    (battle.width as number) < 4 ||
+    (battle.width as number) > 20 ||
+    (battle.height as number) < 4 ||
+    (battle.height as number) > 20 ||
+    !isFiniteNonNeg(battle.turn) ||
+    (battle.currentFaction !== 'player' && battle.currentFaction !== 'enemy')
+  ) {
+    return false;
+  }
+
+  if (
+    !isFactionRecordFinite(battle.gold) ||
+    !isFactionRecordFinite(battle.mana) ||
+    !isFactionRecordFinite(battle.rage) ||
+    !isFactionRecordFinite(battle.commanderLevel) ||
+    !isObject(battle.spellUsedThisTurn) ||
+    typeof battle.spellUsedThisTurn.player !== 'boolean' ||
+    typeof battle.spellUsedThisTurn.enemy !== 'boolean' ||
+    !isObject(battle.armory) ||
+    !isArmoryValid(battle.armory.player) ||
+    !isArmoryValid(battle.armory.enemy) ||
+    !isObject(battle.unlocks) ||
+    !Array.isArray(battle.unlocks.units) ||
+    !Array.isArray(battle.unlocks.spells) ||
+    !Array.isArray(battle.unlocks.structures)
+  ) {
+    return false;
+  }
+
+  const w = battle.width as number;
+  const h = battle.height as number;
+  if (!Array.isArray(battle.tiles) || battle.tiles.length !== h) return false;
+  for (const row of battle.tiles) {
+    if (!Array.isArray(row) || row.length !== w) return false;
+    for (const tile of row) {
+      if (
+        !isObject(tile) ||
+        typeof tile.type !== 'string' ||
+        !VALID_TILE_TYPES.has(tile.type) ||
+        (tile.owner !== 'player' && tile.owner !== 'enemy' && tile.owner !== 'neutral') ||
+        !isFiniteNonNeg(tile.capturePoints) ||
+        !isFiniteNonNeg(tile.maxCapturePoints)
+      ) {
+        return false;
+      }
+    }
+  }
+
+  if (!Array.isArray(battle.units) || !Array.isArray(battle.structures)) return false;
+  for (const u of battle.units) {
+    if (
+      !isObject(u) ||
+      typeof u.id !== 'string' ||
+      typeof u.type !== 'string' ||
+      !VALID_UNIT_TYPES.has(u.type) ||
+      (u.faction !== 'player' && u.faction !== 'enemy') ||
+      !Number.isInteger(u.col) ||
+      !Number.isInteger(u.row) ||
+      !isFiniteNonNeg(u.hp) ||
+      !isFiniteNonNeg(u.maxHp)
+    ) {
+      return false;
+    }
+  }
+
+  return true;
 }
 
 export function validateSaveData(raw: unknown): SaveData | null {
@@ -98,13 +186,13 @@ export function validateSaveData(raw: unknown): SaveData | null {
   const p = raw.progress;
   if (!isObject(p)) return null;
   if (
-    typeof p.highestUnlockedMission !== 'number' ||
-    typeof p.medals !== 'number' ||
-    typeof p.commanderLevel !== 'number' ||
-    typeof p.commanderXp !== 'number' ||
+    !Number.isInteger(p.highestUnlockedMission) ||
+    !isFiniteNonNeg(p.medals) ||
+    !Number.isInteger(p.commanderLevel) ||
+    !isFiniteNonNeg(p.commanderXp) ||
     !isObject(p.missionStars) ||
     !isArmoryValid(p.armory) ||
-    !Array.isArray(p.royalGuard)
+    !isRoyalGuardValid(p.royalGuard)
   ) {
     return null;
   }
@@ -128,15 +216,15 @@ export function validateSaveData(raw: unknown): SaveData | null {
   return {
     schemaVersion: 1,
     progress: {
-      highestUnlockedMission: Math.max(0, Math.min(9, p.highestUnlockedMission)),
+      highestUnlockedMission: Math.max(0, Math.min(9, p.highestUnlockedMission as number)),
       missionStars: p.missionStars as Record<number, number>,
-      medals: Math.max(0, p.medals),
-      commanderLevel: Math.max(1, Math.min(10, p.commanderLevel)),
-      commanderXp: Math.max(0, p.commanderXp),
+      medals: Math.max(0, p.medals as number),
+      commanderLevel: Math.max(1, Math.min(10, p.commanderLevel as number)),
+      commanderXp: Math.max(0, p.commanderXp as number),
       armory: p.armory,
-      royalGuard: p.royalGuard as CampaignProgress['royalGuard'],
-      totalWins: typeof p.totalWins === 'number' ? p.totalWins : 0,
-      totalBattles: typeof p.totalBattles === 'number' ? p.totalBattles : 0,
+      royalGuard: p.royalGuard,
+      totalWins: isFiniteNonNeg(p.totalWins) ? p.totalWins : 0,
+      totalBattles: isFiniteNonNeg(p.totalBattles) ? p.totalBattles : 0,
     },
     settings: {
       soundEnabled: s.soundEnabled,

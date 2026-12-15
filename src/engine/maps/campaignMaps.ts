@@ -340,7 +340,7 @@ export const CAMPAIGN_MISSIONS: CampaignMissionDef[] = [
       'mmmm..mmmm',
     ]),
     structures: [
-      { type: 'watchtower', owner: 'enemy', col: 5, row: 2 },
+      { type: 'watchtower', owner: 'enemy', col: 4, row: 2 },
       { type: 'barricade', owner: 'enemy', col: 6, row: 3 },
     ],
     units: [
@@ -383,7 +383,7 @@ export const CAMPAIGN_MISSIONS: CampaignMissionDef[] = [
       'm.1.K.V..m',
       'mm..ff..mm',
     ]),
-    structures: [{ type: 'field_forge', owner: 'enemy', col: 6, row: 2 }],
+    structures: [{ type: 'field_forge', owner: 'enemy', col: 5, row: 2 }],
     units: [
       { type: 'commander', faction: 'player', col: 2, row: 7 },
       { type: 'swordsman', faction: 'player', col: 3, row: 7 },
@@ -519,7 +519,7 @@ export const CAMPAIGN_MISSIONS: CampaignMissionDef[] = [
       { type: 'watchtower', owner: 'enemy', col: 4, row: 2 },
       { type: 'watchtower', owner: 'enemy', col: 6, row: 2 },
       { type: 'field_forge', owner: 'enemy', col: 5, row: 3 },
-      { type: 'barricade', owner: 'enemy', col: 4, row: 4 },
+      { type: 'barricade', owner: 'enemy', col: 5, row: 4 },
     ],
     units: [
       { type: 'commander', faction: 'player', col: 4, row: 9 },
@@ -533,7 +533,7 @@ export const CAMPAIGN_MISSIONS: CampaignMissionDef[] = [
       { type: 'swordsman', faction: 'enemy', col: 5, row: 1 },
       { type: 'spearman', faction: 'enemy', col: 7, row: 1 },
       { type: 'cavalry', faction: 'enemy', col: 4, row: 1 },
-      { type: 'mage', faction: 'enemy', col: 6, row: 2 },
+      { type: 'mage', faction: 'enemy', col: 8, row: 2 },
       { type: 'catapult', faction: 'enemy', col: 5, row: 0 },
     ],
   },
@@ -566,9 +566,9 @@ export const CAMPAIGN_MISSIONS: CampaignMissionDef[] = [
       'mm.1.K.P..mm',
     ]),
     structures: [
-      { type: 'watchtower', owner: 'enemy', col: 5, row: 1 },
-      { type: 'watchtower', owner: 'enemy', col: 8, row: 2 },
-      { type: 'field_forge', owner: 'enemy', col: 6, row: 2 },
+      { type: 'watchtower', owner: 'enemy', col: 6, row: 2 },
+      { type: 'watchtower', owner: 'enemy', col: 9, row: 2 },
+      { type: 'field_forge', owner: 'enemy', col: 5, row: 2 },
       { type: 'barricade', owner: 'enemy', col: 2, row: 3 },
       { type: 'barricade', owner: 'enemy', col: 6, row: 3 },
     ],
