@@ -31,8 +31,9 @@ describe('Layer-3 Tactical Utility AI', () => {
 
     const action = planNextAiAction(state);
     expect(action).not.toBeNull();
-    expect(action!.kind).toBe('spell');
-    if (action!.kind === 'spell') {
+    if (!action) throw new Error('expected spell action');
+    expect(action.kind).toBe('spell');
+    if (action.kind === 'spell') {
       expect(action.spellId).toBe('meteor_rain');
       expect(Math.abs(action.target.col - 3)).toBeLessThanOrEqual(1);
       expect(Math.abs(action.target.row - 3)).toBeLessThanOrEqual(1);
@@ -54,8 +55,9 @@ describe('Layer-3 Tactical Utility AI', () => {
 
     const action = planNextAiAction(state);
     expect(action).not.toBeNull();
-    expect(action!.kind).toBe('recruit');
-    if (action!.kind === 'recruit') {
+    if (!action) throw new Error('expected recruit action');
+    expect(action.kind).toBe('recruit');
+    if (action.kind === 'recruit') {
       expect(action.unitType).toBe('spearman');
     }
   });
@@ -74,8 +76,9 @@ describe('Layer-3 Tactical Utility AI', () => {
 
     const capAction = planNextAiAction(capState);
     expect(capAction).not.toBeNull();
-    expect(capAction!.kind).toBe('move_capture');
-    if (capAction!.kind === 'move_capture') {
+    if (!capAction) throw new Error('expected capture action');
+    expect(capAction.kind).toBe('move_capture');
+    if (capAction.kind === 'move_capture') {
       expect(capAction.dest).toEqual({ col: 5, row: 5 });
     }
 

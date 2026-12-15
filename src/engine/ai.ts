@@ -1,7 +1,5 @@
 import {
   COMMANDER_SKILL_CONFIG,
-  MAX_FIELD_STRUCTURES,
-  STRUCTURE_CONFIG,
   TERRAIN_CONFIG,
   UNIT_CONFIG,
 } from './constants';
@@ -15,7 +13,6 @@ import {
 import { previewCombat, executeAttack } from './combat';
 import {
   canCaptureTile,
-  countFieldStructures,
   executeBuild,
   executeCapture,
   getBuildableOptions,
