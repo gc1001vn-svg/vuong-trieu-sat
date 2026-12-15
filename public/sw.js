@@ -43,6 +43,25 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  if (event.request.mode === 'navigate') {
+    event.respondWith(
+      fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin' })
+        .then((res) => {
+          if (res && res.status === 200 && res.type === 'basic') {
+            const copy = res.clone();
+            void caches.open(CACHE_VERSION).then((c) => c.put('./index.html', copy));
+          }
+          return res;
+        })
+        .catch(() =>
+          caches.match(event.request, { ignoreSearch: true }).then(
+            (c) => c || caches.match('./index.html'),
+          ),
+        ),
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then((cached) => {
       if (cached) return cached;
