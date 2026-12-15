@@ -1,5 +1,5 @@
 import { COMMANDER_SKILL_CONFIG, SPELL_CONFIG, STRUCTURE_CONFIG } from './constants';
-import { clampMorale } from './morale';
+import { checkDestroyFortsWin, clampMorale } from './morale';
 import { getStructureAt, getUnitAt, inBounds, manhattan } from './pathfinding';
 import type {
   ArmoryState,
@@ -133,6 +133,11 @@ export function castSpell(
   } else if (spellId === 'meteor_rain') {
     affectedCoords = get3x3Coords(next, target);
     for (const c of affectedCoords) {
+      const tile = next.tiles[c.row][c.col];
+      if (tile.type !== 'river' && tile.type !== 'mountain' && tile.type !== 'citadel') {
+        tile.hazard = 'fire';
+        tile.hazardTurns = 2;
+      }
       // Hits BOTH enemy unit AND enemy structure on shared tile (Review Focus #2)
       const u = getUnitAt(next, c.col, c.row);
       if (u && u.faction !== faction) {
@@ -141,7 +146,6 @@ export function castSpell(
         if (u.hp <= 0) {
           if (u.faction === 'player') next.playerLosses += 1;
           else next.enemyLosses += 1;
-          const tile = next.tiles[u.row][u.col];
           if (tile.capturingUnitId === u.id) {
             tile.capturePoints = tile.maxCapturePoints;
             tile.capturingUnitId = null;
@@ -155,9 +159,17 @@ export function castSpell(
     }
     next.units = next.units.filter((u) => u.hp > 0);
     next.structures = next.structures.filter((s) => s.hp > 0);
+    if (faction === 'player') {
+      checkDestroyFortsWin(next);
+    }
   } else if (spellId === 'frost_storm') {
     affectedCoords = get3x3Coords(next, target);
     for (const c of affectedCoords) {
+      const tile = next.tiles[c.row][c.col];
+      if (tile.type !== 'river' && tile.type !== 'mountain' && tile.type !== 'citadel') {
+        tile.hazard = 'ice';
+        tile.hazardTurns = 2;
+      }
       const u = getUnitAt(next, c.col, c.row);
       if (u && u.faction !== faction) {
         u.moveBuffBonus -= 2;

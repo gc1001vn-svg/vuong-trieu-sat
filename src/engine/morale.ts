@@ -1,6 +1,14 @@
 import { MAX_MANA, MAX_RAGE, TERRAIN_CONFIG } from './constants';
-import { getUnitAt, manhattan } from './pathfinding';
-import type { BattleState, Faction, TurnStartEvent, UnitState } from './types';
+import { createInitialUnitFromTemplate } from './maps/campaignMaps';
+import {
+  CARDINAL_DIRS,
+  getMoveCost,
+  getStructureAt,
+  getUnitAt,
+  inBounds,
+  manhattan,
+} from './pathfinding';
+import type { BattleState, Coord, Faction, TurnStartEvent, UnitState, UnitType } from './types';
 
 export function clampMorale(val: number): number {
   return Math.max(0, Math.min(100, Math.round(val)));
@@ -97,6 +105,55 @@ function addRage(state: BattleState, faction: Faction, baseAmount: number): void
   state.rage[faction] = Math.min(MAX_RAGE, Math.round(state.rage[faction] + baseAmount * mult));
 }
 
+export function countEnemyForts(state: BattleState): number {
+  let count = 0;
+  for (const s of state.structures) {
+    if (s.hp > 0 && s.owner === 'enemy' && s.type === 'watchtower') {
+      count += 1;
+    }
+  }
+  for (let r = 0; r < state.height; r++) {
+    for (let c = 0; c < state.width; c++) {
+      if (state.tiles[r][c].owner === 'enemy' && state.tiles[r][c].type === 'war_fortress') {
+        count += 1;
+      }
+    }
+  }
+  return count;
+}
+
+export function checkDestroyFortsWin(state: BattleState): void {
+  if (!state.winner && state.objective?.type === 'destroy_forts' && countEnemyForts(state) === 0) {
+    state.winner = 'player';
+    state.winReason = 'objective_completed';
+  }
+}
+
+function findNearestSpawnCoord(
+  state: BattleState,
+  target: Coord,
+  faction: Faction,
+  unitType: UnitType,
+): Coord | null {
+  const candidates: Coord[] = [target];
+  for (const d of CARDINAL_DIRS) {
+    candidates.push({ col: target.col + d.col, row: target.row + d.row });
+  }
+  const dummy = { type: unitType, faction } as UnitState;
+  for (const c of candidates) {
+    if (!inBounds(state, c.col, c.row)) continue;
+    const tile = state.tiles[c.row][c.col];
+    if (tile.type === 'river' || tile.type === 'mountain') continue;
+    if (getUnitAt(state, c.col, c.row)) continue;
+    const struct = getStructureAt(state, c.col, c.row);
+    if (struct && (struct.type !== 'barricade' || struct.owner !== faction)) continue;
+    if (Number.isFinite(getMoveCost(tile, dummy, state.armory[faction]))) {
+      return c;
+    }
+  }
+  return null;
+}
+
 export function processTurnStart(
   state: BattleState,
 ): { state: BattleState; events: TurnStartEvent[] } {
@@ -106,6 +163,50 @@ export function processTurnStart(
 
   next.spellUsedThisTurn[faction] = false;
   next.undoSnapshot = null;
+
+  // 0. Check Survive & Hold-Points objectives on player turn start
+  if (!next.winner && faction === 'player' && next.objective) {
+    if (
+      next.objective.type === 'survive' &&
+      next.objective.surviveTurns &&
+      next.turn > next.objective.surviveTurns
+    ) {
+      next.winner = 'player';
+      next.winReason = 'survived_turns';
+      events.push({
+        type: 'objective_progress',
+        message: `Phòng thủ thành công ${next.objective.surviveTurns} lượt!`,
+      });
+    } else if (
+      next.objective.type === 'hold_points' &&
+      next.objective.targetPoints &&
+      next.objective.targetPoints.length > 0
+    ) {
+      const ownsAll = next.objective.targetPoints.every(
+        (pt) => inBounds(next, pt.col, pt.row) && next.tiles[pt.row][pt.col].owner === 'player',
+      );
+      if (ownsAll) {
+        const nextCount = (next.objective.holdCounter ?? 0) + 1;
+        next.objective.holdCounter = nextCount;
+        const req = next.objective.holdTurnsRequired ?? 2;
+        if (nextCount >= req) {
+          next.winner = 'player';
+          next.winReason = 'objective_completed';
+          events.push({
+            type: 'objective_progress',
+            message: 'Đã giữ vững toàn bộ cứ điểm trọng yếu!',
+          });
+        } else {
+          events.push({
+            type: 'objective_progress',
+            message: `Đang giữ cứ điểm (${nextCount}/${req} lượt)!`,
+          });
+        }
+      } else {
+        next.objective.holdCounter = 0;
+      }
+    }
+  }
 
   // 1. Income & Rage
   const income = computeFactionIncome(next, faction);
@@ -128,13 +229,39 @@ export function processTurnStart(
   }
   next.structures = survivingStructures;
 
-  // 3. Reset unit turn flags, heal on own buildings / adjacent Field Forge, update Morale
+  // 3. Reset unit turn flags, heal on own buildings / adjacent Field Forge, fire hazards, update Morale
   for (const u of next.units) {
     if (u.hp <= 0 || u.faction !== faction) continue;
     u.moved = false;
     u.acted = false;
+    u.lastMoveDist = 0;
 
     const tile = next.tiles[u.row][u.col];
+    if (tile.hazard === 'fire') {
+      const minHp = u.type === 'commander' ? 1 : 0;
+      const prevHp = u.hp;
+      u.hp = Math.max(minHp, u.hp - 2);
+      const dealt = prevHp - u.hp;
+      const killed = u.hp <= 0;
+      if (killed) {
+        if (u.faction === 'player') next.playerLosses += 1;
+        else next.enemyLosses += 1;
+        if (tile.capturingUnitId === u.id) {
+          tile.capturePoints = tile.maxCapturePoints;
+          tile.capturingUnitId = null;
+        }
+      }
+      events.push({
+        type: 'hazard_burn',
+        unitId: u.id,
+        col: u.col,
+        row: u.row,
+        damage: dealt,
+        killed,
+      });
+      if (killed) continue;
+    }
+
     const tCfg = TERRAIN_CONFIG[tile.type];
     let heal = tile.owner === faction ? tCfg.healAmount : 0;
 
@@ -178,6 +305,55 @@ export function processTurnStart(
         delta: moraleDelta,
         reason,
       });
+    }
+  }
+
+  // Tick down tile hazards once per full round (on player turn start)
+  if (faction === 'player') {
+    for (let r = 0; r < next.height; r++) {
+      for (let c = 0; c < next.width; c++) {
+        const tile = next.tiles[r][c];
+        if (tile.hazard && tile.hazardTurns !== undefined) {
+          tile.hazardTurns -= 1;
+          if (tile.hazardTurns <= 0) {
+            tile.hazard = null;
+            tile.hazardTurns = 0;
+          }
+        }
+      }
+    }
+  }
+
+  // 3b. Spawn scheduled reinforcements for this faction & turn
+  if (!next.winner && next.reinforcements) {
+    for (const wave of next.reinforcements) {
+      if (wave.spawned || wave.faction !== faction || wave.turn !== next.turn) continue;
+      wave.spawned = true;
+      for (const spec of wave.units) {
+        const coord = findNearestSpawnCoord(next, { col: spec.col, row: spec.row }, faction, spec.type);
+        if (!coord) continue;
+        const unit = createInitialUnitFromTemplate(
+          `unit_${next.nextEntityId++}`,
+          {
+            type: spec.type,
+            faction,
+            col: coord.col,
+            row: coord.row,
+            rank: spec.rank ?? 0,
+            xp: spec.rank === 2 ? 250 : spec.rank === 1 ? 100 : 0,
+          },
+          next.armory[faction],
+          next.commanderLevel[faction],
+        );
+        next.units.push(unit);
+        events.push({
+          type: 'reinforcement',
+          faction,
+          col: coord.col,
+          row: coord.row,
+          unitType: spec.type,
+        });
+      }
     }
   }
 

@@ -8,6 +8,7 @@ import {
   UPGRADE_VILLAGE_GOLD,
   WOOD_BRIDGE_COST,
 } from './constants';
+import { checkDestroyFortsWin } from './morale';
 import { CARDINAL_DIRS, getStructureAt, getUnitAt, inBounds, manhattan } from './pathfinding';
 import type {
   ArmoryState,
@@ -117,6 +118,8 @@ export function executeCapture(
     if (tile.type === 'citadel' && prevOwner !== unit.faction) {
       next.winner = unit.faction;
       next.winReason = 'citadel_captured';
+    } else if (unit.faction === 'player') {
+      checkDestroyFortsWin(next);
     }
   }
 

@@ -40,6 +40,27 @@ export function renderCombatPreviewModal(
         ? `<span class="tag-bad">▼ Bất lợi (×${preview.matchupMult.toFixed(2)})</span>`
         : `<span>⚖️ Cân bằng (×1.00)</span>`;
 
+  const synergyTags: string[] = [];
+  if (preview.isCrit && preview.critReason) {
+    synergyTags.push(`<span class="badge-pill" style="color:#fde047;border-color:#eab308;">⚡ ${preview.critReason}</span>`);
+  }
+  if (preview.pincerDamage && preview.pincerDamage > 0) {
+    synergyTags.push(`<span class="badge-pill" style="color:#67e8f9;border-color:#06b6d4;">🤝 Đánh Bồi +${preview.pincerDamage}</span>`);
+  }
+  if (preview.knockback) {
+    const kbText =
+      preview.knockback.outcome === 'wall_slam'
+        ? `💥 Va Tường +${preview.knockback.bonusDamage}`
+        : preview.knockback.outcome === 'unit_slam'
+          ? `💥 Va Quân +${preview.knockback.bonusDamage}`
+          : preview.knockback.outcome === 'hazard_slam'
+            ? `🌊 Đẩy Xuống Sông +${preview.knockback.bonusDamage}`
+            : preview.knockback.bonusDamage > 0
+              ? `🔥 Đẩy Vào Lửa +${preview.knockback.bonusDamage}`
+              : '💨 Đẩy Lùi 1 ô';
+    synergyTags.push(`<span class="badge-pill" style="color:#fed7aa;border-color:#f97316;">${kbText}</span>`);
+  }
+
   const backdrop = document.createElement('div');
   backdrop.className = 'modal-backdrop';
   backdrop.innerHTML = `
@@ -68,6 +89,7 @@ export function renderCombatPreviewModal(
         </div>
       </div>
       <div style="text-align:center;font-size:13px;">${matchupBadge}</div>
+      ${synergyTags.length > 0 ? `<div style="display:flex;flex-wrap:wrap;justify-content:center;gap:5px;">${synergyTags.join('')}</div>` : ''}
       <div class="grid-2">
         <button type="button" class="btn-bronze" data-act="cancel">Hủy</button>
         <button type="button" class="btn-danger" data-act="confirm">⚔️ Xác Nhận Đánh</button>

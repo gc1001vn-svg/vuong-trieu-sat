@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { MODEL_MANIFEST, TEXTURE_MANIFEST } from '../../src/render/assetManifest';
 
 const PUBLIC_DIR = join(process.cwd(), 'public');
 
@@ -28,6 +29,20 @@ describe('PWA Manifest & Offline Readiness', () => {
     for (const icon of manifest.icons as Array<{ src: string }>) {
       const cleanSrc = icon.src.replace(/^\.\//, '');
       expect(existsSync(join(PUBLIC_DIR, cleanSrc)), `Missing icon: ${cleanSrc}`).toBe(true);
+    }
+  });
+
+  it('verifies all 3D diorama GLB models and PBR textures exist in public/', () => {
+    const models = Object.entries(MODEL_MANIFEST);
+    const textures = Object.entries(TEXTURE_MANIFEST);
+    expect(models.length).toBe(19);
+    expect(textures.length).toBe(8);
+
+    for (const [key, relUrl] of [...models, ...textures]) {
+      const cleanPath = relUrl.replace(/^\.\//, '');
+      expect(existsSync(join(PUBLIC_DIR, cleanPath)), `Missing 3D asset ${key}: ${cleanPath}`).toBe(
+        true,
+      );
     }
   });
 });

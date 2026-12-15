@@ -1,4 +1,9 @@
-import { planNextAiAction, executeAiAction } from '../../engine/ai';
+import {
+  computeDangerZone,
+  computeEnemyIntents,
+  executeAiAction,
+  planNextAiAction,
+} from '../../engine/ai';
 import {
   canRecruitOnTile,
   endTurn,
@@ -17,7 +22,7 @@ import {
   executeDismantle,
   getBuildableOptions,
 } from '../../engine/construction';
-import { computeFactionIncome, getMoraleModifiers } from '../../engine/morale';
+import { computeFactionIncome, countEnemyForts, getMoraleModifiers } from '../../engine/morale';
 import {
   coordKey,
   findShortestPath,
@@ -34,13 +39,14 @@ import type {
   BuildOption,
   CommanderSkillId,
   Coord,
+  EnemyIntent,
   SaveData,
   SpellId,
   TurnStartEvent,
   UserSettings,
 } from '../../engine/types';
 import { SfxPlayer } from '../../audio/sfx';
-import { BoardRenderer } from '../../render/boardRenderer';
+import { BoardRenderer } from '../../render/dioramaRenderer';
 import type { SpriteAtlas } from '../../render/spriteAtlas';
 import { renderBuildDrawer } from '../components/BuildDrawer';
 import { renderCombatPreviewModal } from '../components/CombatPreview';
@@ -88,6 +94,9 @@ export function mountBattleScreen(params: {
   let destroyed = false;
   let activeModal: HTMLElement | null = null;
   let outcomeShown = false;
+  let showDangerZone = false;
+  let cachedEnemyIntents: EnemyIntent[] =
+    state.currentFaction === 'player' ? computeEnemyIntents(state) : [];
 
   const root = document.createElement('div');
   root.className = 'battle-screen';
@@ -106,6 +115,7 @@ export function mountBattleScreen(params: {
         <span class="res-chip mana" id="hud-mana">💎 0</span>
         <span class="res-chip rage" id="hud-rage">🔥 0</span>
       </div>
+      <div class="hud-objective" id="hud-objective">🎯 Mục tiêu: Chiếm Thành Chính</div>
       <div class="hud-tools">
         <button type="button" class="hud-icon-btn" id="btn-ai-speed" aria-label="Tốc độ AI">1×</button>
         <button type="button" class="hud-icon-btn" id="btn-sound" aria-label="Âm thanh">🔊</button>
@@ -118,7 +128,9 @@ export function mountBattleScreen(params: {
       <div class="map-floating-controls">
         <button type="button" class="map-ctrl-btn" id="btn-zoom-in" aria-label="Phóng to">+</button>
         <button type="button" class="map-ctrl-btn" id="btn-zoom-out" aria-label="Thu nhỏ">−</button>
+        <button type="button" class="map-ctrl-btn" id="btn-rotate" aria-label="Xoay góc nhìn">↻</button>
         <button type="button" class="map-ctrl-btn" id="btn-center" aria-label="Căn giữa">🎯</button>
+        <button type="button" class="map-ctrl-btn" id="btn-danger-zone" aria-label="Vùng nguy hiểm">⚠️</button>
         <button type="button" class="map-ctrl-btn" id="btn-undo" aria-label="Hoàn tác" disabled>↩</button>
       </div>
       <div class="ai-banner" id="ai-banner" style="display:none;">Đế Chế Sắt đang điều quân...</div>
@@ -147,8 +159,10 @@ export function mountBattleScreen(params: {
   const hudGold = root.querySelector('#hud-gold') as HTMLElement;
   const hudMana = root.querySelector('#hud-mana') as HTMLElement;
   const hudRage = root.querySelector('#hud-rage') as HTMLElement;
+  const hudObjective = root.querySelector('#hud-objective') as HTMLElement;
   const btnSpeed = root.querySelector('#btn-ai-speed') as HTMLButtonElement;
   const btnSound = root.querySelector('#btn-sound') as HTMLButtonElement;
+  const btnDangerZone = root.querySelector('#btn-danger-zone') as HTMLButtonElement;
   const btnUndo = root.querySelector('#btn-undo') as HTMLButtonElement;
   const aiBanner = root.querySelector('#ai-banner') as HTMLElement;
   const targetBanner = root.querySelector('#target-banner') as HTMLElement;
@@ -178,6 +192,7 @@ export function mountBattleScreen(params: {
     const attackCoords = new Set<string>();
     const spellCoords = new Set<string>();
     const buildCoords = new Set<string>();
+    const critTargets = new Set<string>();
 
     if (targetMode.kind === 'spell') {
       targetMode.validKeys.forEach((k) => spellCoords.add(k));
@@ -195,9 +210,16 @@ export function mountBattleScreen(params: {
           });
         }
         const atks = getAttackableCoords(state, unit);
-        atks.forEach((c) => attackCoords.add(coordKey(c)));
+        atks.forEach((c) => {
+          const k = coordKey(c);
+          attackCoords.add(k);
+          const p = previewCombat(state, unit.id, c);
+          if (p.isCrit) critTargets.add(k);
+        });
       }
     }
+
+    const dangerCoords = showDangerZone ? computeDangerZone(state, 'enemy') : undefined;
 
     renderer.setHighlights({
       selectedCoord,
@@ -206,11 +228,16 @@ export function mountBattleScreen(params: {
       spellCoords,
       buildCoords,
       movePath: [],
+      dangerCoords,
+      enemyIntents: state.currentFaction === 'player' ? cachedEnemyIntents : [],
+      critTargets,
     });
   };
 
   const commitState = (next: BattleState, save = true) => {
     state = next;
+    cachedEnemyIntents =
+      state.currentFaction === 'player' && !state.winner ? computeEnemyIntents(state) : [];
     renderer.setState(state, false);
     if (save) {
       params.onSaveBattle(state.winner ? null : state);
@@ -279,6 +306,14 @@ export function mountBattleScreen(params: {
           `${ev.delta > 0 ? '+' : ''}${ev.delta} SK`,
           ev.delta > 0 ? '#fde047' : '#f87171',
         );
+      } else if (ev.type === 'hazard_burn') {
+        renderer.triggerVfx('fireball', { col: ev.col, row: ev.row }, `🔥 -${ev.damage}`, '#fb923c');
+      } else if (ev.type === 'reinforcement') {
+        params.sfx.play('horn');
+        renderer.triggerVfx('build_dust', { col: ev.col, row: ev.row }, '⚔️ Viện Quân!', '#c084fc');
+      } else if (ev.type === 'chest_collected') {
+        params.sfx.play('chest');
+        renderer.triggerVfx('level_up', { col: ev.col, row: ev.row }, `🎁 +${ev.amount}`, '#fde047');
       }
     }
   };
@@ -294,8 +329,25 @@ export function mountBattleScreen(params: {
     hudMana.textContent = `💎 ${state.mana.player}/${MAX_MANA} (+${income.mana})`;
     hudRage.textContent = `🔥 ${state.rage.player}`;
 
+    const obj = state.objective;
+    if (!obj || obj.type === 'conquer') {
+      hudObjective.textContent = `🎯 ${obj?.label ?? 'Chiếm Thành Chính hoặc hạ Tướng địch'}`;
+    } else if (obj.type === 'survive' && obj.surviveTurns) {
+      hudObjective.textContent = `🛡️ ${obj.label} (${Math.min(state.turn, obj.surviveTurns)}/${obj.surviveTurns} lượt)`;
+    } else if (obj.type === 'hold_points') {
+      const held = obj.holdCounter ?? 0;
+      const req = obj.holdTurnsRequired ?? 2;
+      hudObjective.textContent = `🚩 ${obj.label} (${held}/${req} lượt)`;
+    } else if (obj.type === 'destroy_forts') {
+      const enemyForts = countEnemyForts(state);
+      hudObjective.textContent = `🏰 ${obj.label} (còn ${enemyForts} pháo đài)`;
+    } else {
+      hudObjective.textContent = `🎯 ${obj.label}`;
+    }
+
     btnSpeed.textContent = `${settings.aiSpeed}×`;
     btnSound.textContent = settings.soundEnabled ? '🔊' : '🔇';
+    btnDangerZone.classList.toggle('active', showDangerZone);
     btnUndo.disabled =
       isBusyAnimating || state.currentFaction !== 'player' || state.undoSnapshot === null;
 
@@ -582,8 +634,9 @@ export function mountBattleScreen(params: {
         () => {
           closeModal();
           const res = executeAttack(state, attackerId, target);
-          const sfxType =
-            attacker.type === 'archer'
+          const sfxType = prev.isCrit
+            ? 'crit'
+            : attacker.type === 'archer'
               ? 'arrow'
               : attacker.type === 'mage'
                 ? 'magic'
@@ -591,34 +644,35 @@ export function mountBattleScreen(params: {
                   ? 'catapult'
                   : 'sword';
           params.sfx.play(sfxType);
-          const proj =
-            attacker.type === 'archer'
-              ? 'arrow'
-              : attacker.type === 'mage'
-                ? 'fireball'
-                : attacker.type === 'catapult'
-                  ? 'boulder'
-                  : null;
-          const impact =
-            attacker.type === 'mage'
-              ? 'fireball'
-              : attacker.type === 'catapult'
-                ? 'boulder'
-                : attacker.type === 'archer'
-                  ? 'arrow'
-                  : 'slash';
-          if (proj) {
-            renderer.triggerProjectileVfx(
-              { col: attacker.col, row: attacker.row },
-              target,
-              proj,
-              impact,
-              `-${prev.attackerDamage}`,
-              '#f87171',
-            );
-          } else {
-            renderer.triggerVfx(impact, target, `-${prev.attackerDamage}`, '#f87171');
+          if (prev.knockback) {
+            setTimeout(() => {
+              if (!destroyed) params.sfx.play('knockback');
+            }, 110);
           }
+
+          const knockbackLabel = prev.knockback
+            ? prev.knockback.outcome === 'wall_slam'
+              ? `💥 Đập tường +${prev.knockback.bonusDamage}`
+              : prev.knockback.outcome === 'unit_slam'
+                ? `💥 Đụng đồng đội +${prev.knockback.bonusDamage}`
+                : prev.knockback.outcome === 'hazard_slam'
+                  ? `🌊 Đẩy xuống hiểm địa +${prev.knockback.bonusDamage}`
+                  : '💨 Đẩy lùi'
+            : null;
+
+          renderer.triggerCombatFx(
+            { col: attacker.col, row: attacker.row },
+            target,
+            attacker.type,
+            prev.attackerDamage,
+            prev.targetHpAfter <= 0,
+            {
+              isCrit: prev.isCrit,
+              pincerDamage: prev.pincerDamage,
+              knockbackLabel,
+            },
+          );
+
           if (res.preview.canCounter && res.preview.counterDamage > 0) {
             setTimeout(() => {
               if (!destroyed) {
@@ -629,7 +683,7 @@ export function mountBattleScreen(params: {
                   '#fb923c',
                 );
               }
-            }, 180);
+            }, 210);
           }
           selectedUnitId = null;
           commitState(res.state);
@@ -690,8 +744,23 @@ export function mountBattleScreen(params: {
             action.target,
           );
         } else if (action.kind === 'move_attack') {
-          params.sfx.play('sword');
-          renderer.triggerVfx('slash', action.target);
+          const atkUnit = prevState.units.find((x) => x.id === action.unitId);
+          const dmgPrev = atkUnit
+            ? previewCombat(prevState, atkUnit.id, action.target, action.dest)
+            : null;
+          params.sfx.play(dmgPrev?.isCrit ? 'crit' : 'sword');
+          if (atkUnit && dmgPrev) {
+            renderer.triggerCombatFx(
+              action.dest,
+              action.target,
+              atkUnit.type,
+              dmgPrev.attackerDamage,
+              dmgPrev.targetHpAfter <= 0,
+              { isCrit: dmgPrev.isCrit, pincerDamage: dmgPrev.pincerDamage },
+            );
+          } else {
+            renderer.triggerVfx('slash', action.target);
+          }
         } else if (action.kind === 'move_build') {
           params.sfx.play('build');
           renderer.triggerVfx('build_dust', action.build.target);
@@ -829,9 +898,22 @@ export function mountBattleScreen(params: {
           await renderer.animateUnitPath(activeUnit.id, path, 220);
           isBusyAnimating = false;
           if (destroyed) return;
+          const chestHit = state.supplyChests?.find(
+            (ch) => ch.col === coord.col && ch.row === coord.row,
+          );
           const moved = moveUnit(state, activeUnit.id, coord);
           selectedCoord = coord;
           commitState(moved);
+          if (chestHit) {
+            params.sfx.play('chest');
+            const label =
+              chestHit.rewardType === 'gold'
+                ? `+${chestHit.amount} Vàng`
+                : chestHit.rewardType === 'mana'
+                  ? `+${chestHit.amount} Mana`
+                  : `+${chestHit.amount} HP & SK`;
+            renderer.triggerVfx('level_up', coord, `🎁 ${label}`, '#fde047');
+          }
           return;
         }
       }
@@ -856,7 +938,17 @@ export function mountBattleScreen(params: {
   // Floating controls & HUD buttons
   root.querySelector('#btn-zoom-in')?.addEventListener('click', () => renderer.zoomBy(1.18));
   root.querySelector('#btn-zoom-out')?.addEventListener('click', () => renderer.zoomBy(0.84));
+  root.querySelector('#btn-rotate')?.addEventListener('click', () => {
+    params.sfx.play('tap');
+    renderer.rotateCameraStep();
+  });
   root.querySelector('#btn-center')?.addEventListener('click', () => renderer.centerCamera());
+  btnDangerZone.addEventListener('click', () => {
+    params.sfx.play('tap');
+    showDangerZone = !showDangerZone;
+    syncHighlights();
+    renderHud();
+  });
   root.querySelector('#btn-undo')?.addEventListener('click', () => {
     if (!state.undoSnapshot || isBusyAnimating) return;
     params.sfx.play('tap');
@@ -898,6 +990,7 @@ export function mountBattleScreen(params: {
           <button type="button" class="btn-bronze" data-act="close" style="padding:4px 12px;">Đóng</button>
         </div>
         <div class="dock-sub">${escapeHtml(state.briefing)}</div>
+        <button type="button" class="btn-bronze" data-act="bgm">🥁 Nhạc Trống Trận: ${params.sfx.isBgmEnabled() ? 'Đang Bật' : 'Đang Tắt'}</button>
         <button type="button" class="btn-bronze" data-act="guide">📖 Cẩm Nang Khắc Chế & Luật</button>
         <button type="button" class="btn-bronze" data-act="settings">⚙️ Cài Đặt & Mã Sao Lưu</button>
         <button type="button" class="btn-bronze" data-act="rematch">🔄 Đánh Lại Từ Đầu</button>
@@ -905,6 +998,13 @@ export function mountBattleScreen(params: {
       </div>
     `;
     backdrop.querySelector('[data-act="close"]')?.addEventListener('click', closeModal);
+    backdrop.querySelector('[data-act="bgm"]')?.addEventListener('click', (ev) => {
+      const nextBgm = !params.sfx.isBgmEnabled();
+      params.sfx.setBgmEnabled(nextBgm);
+      params.sfx.play('tap');
+      const btn = ev.currentTarget as HTMLButtonElement;
+      btn.textContent = `🥁 Nhạc Trống Trận: ${nextBgm ? 'Đang Bật' : 'Đang Tắt'}`;
+    });
     backdrop.querySelector('[data-act="guide"]')?.addEventListener('click', () => {
       showModal(renderQuickRefModal(closeModal));
     });
@@ -957,6 +1057,11 @@ export function mountBattleScreen(params: {
   syncHighlights();
   renderHud();
 
+  // Resume battle drums if enabled across missions/rematches
+  if (params.sfx.isBgmEnabled()) {
+    params.sfx.startBattleDrums();
+  }
+
   // If loaded mid-enemy-turn from save, resume AI turn automatically
   if (!state.winner && state.currentFaction === 'enemy') {
     void runAiTurnAnimated();
@@ -966,6 +1071,7 @@ export function mountBattleScreen(params: {
     element: root,
     destroy: () => {
       destroyed = true;
+      params.sfx.stopBattleDrums();
       renderer.destroy();
     },
   };

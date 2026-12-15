@@ -11,8 +11,8 @@ import {
   createInitialUnitFromTemplate,
 } from './maps/campaignMaps';
 import { generateSkirmishMap } from './maps/skirmishGenerator';
-import { processTurnStart } from './morale';
-import { getReachableTiles, getStructureAt, getUnitAt } from './pathfinding';
+import { clampMorale, processTurnStart } from './morale';
+import { getReachableTiles, getStructureAt, getUnitAt, manhattan } from './pathfinding';
 import type {
   ArmoryState,
   BattleRewardSummary,
@@ -129,6 +129,9 @@ export function createCampaignBattle(
     enemyLosses: 0,
     playerCommanderXpEarned: 0,
     nextEntityId: nextId,
+    objective: def.objective ? structuredClone(def.objective) : undefined,
+    supplyChests: def.supplyChests ? structuredClone(def.supplyChests) : undefined,
+    reinforcements: def.reinforcements ? structuredClone(def.reinforcements) : undefined,
   };
 }
 
@@ -231,6 +234,7 @@ export function moveUnit(state: BattleState, unitId: string, dest: Coord): Battl
   const next: BattleState = structuredClone(state);
   const movedUnit = next.units.find((u) => u.id === unitId)!;
   const prevTile = next.tiles[movedUnit.row][movedUnit.col];
+  const dist = manhattan({ col: movedUnit.col, row: movedUnit.row }, dest);
 
   next.undoSnapshot = {
     unitId: movedUnit.id,
@@ -249,6 +253,30 @@ export function moveUnit(state: BattleState, unitId: string, dest: Coord): Battl
   movedUnit.col = dest.col;
   movedUnit.row = dest.row;
   movedUnit.moved = true;
+  movedUnit.lastMoveDist = dist;
+
+  // Collect supply chest if present at destination
+  if (next.supplyChests && next.supplyChests.length > 0) {
+    const chestIdx = next.supplyChests.findIndex(
+      (c) => c.col === dest.col && c.row === dest.row,
+    );
+    if (chestIdx >= 0) {
+      const chest = next.supplyChests[chestIdx];
+      next.supplyChests.splice(chestIdx, 1);
+      if (chest.rewardType === 'gold') {
+        next.gold[movedUnit.faction] += chest.amount;
+      } else if (chest.rewardType === 'mana') {
+        next.mana[movedUnit.faction] = Math.min(
+          MAX_MANA,
+          next.mana[movedUnit.faction] + chest.amount,
+        );
+      } else if (chest.rewardType === 'rally') {
+        movedUnit.hp = Math.min(movedUnit.maxHp, movedUnit.hp + chest.amount);
+        movedUnit.morale = clampMorale(movedUnit.morale + 20);
+      }
+      next.undoSnapshot = null; // Chest collection cannot be undone
+    }
+  }
 
   return next;
 }
@@ -267,6 +295,7 @@ export function undoLastMove(state: BattleState): BattleState {
   unit.col = snap.fromCol;
   unit.row = snap.fromRow;
   unit.moved = false;
+  unit.lastMoveDist = 0;
 
   const tile = next.tiles[snap.fromRow][snap.fromCol];
   tile.capturePoints = snap.prevCapturePoints;

@@ -30,13 +30,19 @@ export function renderQuickRefModal(onClose: () => void): HTMLElement {
         </div>
       </div>
       <div class="panel-card">
-        <div class="option-item-title">🔥 Sĩ Khí, Công Trình & Sát Thương Gián Tiếp</div>
+        <div class="option-item-title">⚡ Đòn Chí Mạng, Đánh Bồi &amp; Đẩy Lùi (V2)</div>
         <div class="dock-sub" style="margin-top:6px;">
-          • <strong>Hào Khí Cao (≥85):</strong> +15% Công, +10% Thủ.<br/>
-          • <strong>Hoảng Loạn (&lt;40):</strong> -20% Công, -15% Thủ. Đứng cạnh Tướng / Lò Rèn để giữ Sĩ Khí.<br/>
-          • <strong>Bao vây</strong> (≥2 địch kề không có đồng minh): -15 Sĩ Khí/lượt.<br/>
-          • <strong>Giới hạn 6 công trình dã chiến</strong> (Rào Chông / Tháp Canh / Lò Rèn). Có thể tháo dỡ miễn phí.<br/>
-          • Sát thương Tháp Canh, Pháo Đài, Mưa Thiên Thạch & Bão Tên giữ Tướng tối thiểu <strong>1 HP</strong> — phải kết liễu trực tiếp!
+          • <strong>Chí Mạng ×1.35:</strong> Thương (kề Thương), Kỵ (chạy ≥3 ô), Cung (đứng yên), Kiếm (kề Tướng/thành), Pháp (đứng Đồi/Rừng/Đền), Pháo (bắn xa 4 ô).<br/>
+          • <strong>Đánh Bồi (Pincer):</strong> Đánh cận chiến khi có đồng minh đứng đối diện phía sau địch để bồi thêm 35% Công.<br/>
+          • <strong>Đẩy Lùi (Knockback):</strong> Kỵ xung kích, Pháo &amp; Tướng chí mạng hất địch lùi 1 ô — va tường/quân khác/sông/lửa gây thêm +2~3 ST!
+        </div>
+      </div>
+      <div class="panel-card">
+        <div class="option-item-title">🔥 Sĩ Khí, Công Trình &amp; Ô Hiệu Ứng</div>
+        <div class="dock-sub" style="margin-top:6px;">
+          • <strong>Hào Khí Cao (≥85):</strong> +15% Công, +10% Thủ · <strong>Hoảng Loạn (&lt;40):</strong> -20% Công, -15% Thủ.<br/>
+          • <strong>Mưa Thiên Thạch</strong> để lại ô Lửa (-2 HP/lượt); <strong>Bão Băng</strong> giảm -10% Thủ.<br/>
+          • Sát thương gián tiếp giữ Tướng tối thiểu <strong>1 HP</strong> — phải kết liễu trực tiếp!
         </div>
       </div>
     </div>
@@ -250,7 +256,17 @@ export function renderOutcomeModal(
         ${summary.won ? '🏆 CHIẾN THẮNG VANG DỘI!' : '🛡️ THẤT BẠI TẠM THỜI'}
       </div>
       <div style="font-size:22px;color:#fde047;letter-spacing:4px;">${starsText}</div>
-      <div class="dock-sub">${escapeHtml(state.title)} · Hoàn thành sau ${state.turn} lượt</div>
+      <div class="dock-sub">${escapeHtml(state.title)} · ${
+        state.winReason === 'survived_turns'
+          ? `Tử thủ thành công sau ${state.turn} lượt`
+          : state.winReason === 'objective_completed'
+            ? `Hoàn thành mục tiêu sau ${state.turn} lượt`
+            : state.winReason === 'citadel_captured'
+              ? `Chiếm thành chính sau ${state.turn} lượt`
+              : state.winReason === 'commander_defeated'
+                ? `Hạ gục Tướng chỉ huy sau ${state.turn} lượt`
+                : `Hoàn thành sau ${state.turn} lượt`
+      }</div>
 
       <div class="panel-card" style="text-align:left;display:flex;flex-direction:column;gap:6px;">
         <div class="dock-row"><span>🎖️ Huy Hiệu nhận được</span><strong style="color:#fde047;">+${summary.medalsEarned}</strong></div>

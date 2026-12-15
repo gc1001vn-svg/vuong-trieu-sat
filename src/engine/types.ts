@@ -56,6 +56,8 @@ export interface Coord {
   row: number;
 }
 
+export type TileHazard = 'fire' | 'ice';
+
 export interface TileState {
   col: number;
   row: number;
@@ -64,6 +66,8 @@ export interface TileState {
   capturePoints: number;
   maxCapturePoints: number;
   capturingUnitId: string | null;
+  hazard?: TileHazard | null;
+  hazardTurns?: number;
 }
 
 export interface StructureState {
@@ -97,6 +101,7 @@ export interface UnitState {
   // Temporary per-turn buffs/debuffs
   atkBuffBonus: number;   // e.g. +0.25 from spell, +0.20 from Charge Order
   moveBuffBonus: number;  // e.g. +1 from Charge Order, -2 from Frost Storm
+  lastMoveDist?: number;  // distance moved this turn (for Cavalry charge crit)
   isRoyalGuard?: boolean;
 }
 
@@ -118,6 +123,33 @@ export interface MissionUnlockConfig {
   aiStructures: Array<Exclude<StructureType, 'stone_wall'>>;
 }
 
+export type MissionObjectiveType = 'conquer' | 'survive' | 'hold_points' | 'destroy_forts';
+
+export interface MissionObjective {
+  type: MissionObjectiveType;
+  label: string;
+  surviveTurns?: number;
+  targetPoints?: Coord[];
+  holdTurnsRequired?: number;
+  holdCounter?: number;
+}
+
+export interface SupplyChest {
+  id: string;
+  col: number;
+  row: number;
+  rewardType: 'gold' | 'mana' | 'rally';
+  amount: number;
+}
+
+export interface ReinforcementWave {
+  id: string;
+  turn: number;
+  faction: Faction;
+  units: Array<{ type: UnitType; col: number; row: number; rank?: 0 | 1 | 2 }>;
+  spawned?: boolean;
+}
+
 export interface BattleState {
   id: string;
   mode: 'campaign' | 'skirmish';
@@ -131,7 +163,7 @@ export interface BattleState {
   turn: number;
   currentFaction: Faction;
   winner: Faction | null;
-  winReason: 'citadel_captured' | 'commander_defeated' | null;
+  winReason: 'citadel_captured' | 'commander_defeated' | 'objective_completed' | 'survived_turns' | null;
   gold: Record<Faction, number>;
   mana: Record<Faction, number>;
   rage: Record<Faction, number>;
@@ -148,6 +180,9 @@ export interface BattleState {
   playerCommanderXpEarned: number;
   nextEntityId: number;
   skirmishConfig?: SkirmishConfig;
+  objective?: MissionObjective;
+  supplyChests?: SupplyChest[];
+  reinforcements?: ReinforcementWave[];
 }
 
 export interface SkirmishConfig {
@@ -188,6 +223,14 @@ export interface SaveData {
   activeBattle: BattleState | null;
 }
 
+export interface KnockbackPreview {
+  from: Coord;
+  to: Coord;
+  outcome: 'pushed' | 'wall_slam' | 'unit_slam' | 'hazard_slam';
+  bonusDamage: number;
+  collidedUnitId?: string;
+}
+
 export interface CombatPreview {
   attackerId: string;
   targetType: 'unit' | 'structure';
@@ -207,6 +250,11 @@ export interface CombatPreview {
   terrainDefPct: number;
   attackerMoraleTier: 'high' | 'normal' | 'panic';
   defenderMoraleTier: 'high' | 'normal' | 'panic';
+  isCrit?: boolean;
+  critReason?: string | null;
+  pincerAllyId?: string | null;
+  pincerDamage?: number;
+  knockback?: KnockbackPreview | null;
 }
 
 export type TurnStartEvent =
@@ -214,7 +262,19 @@ export type TurnStartEvent =
   | { type: 'heal'; unitId: string; col: number; row: number; amount: number }
   | { type: 'morale'; unitId: string; col: number; row: number; delta: number; reason: string }
   | { type: 'tower_fire'; fromCol: number; fromRow: number; toCol: number; toRow: number; targetUnitId: string; damage: number; killed: boolean }
-  | { type: 'structure_expired'; col: number; row: number; structureType: StructureType };
+  | { type: 'structure_expired'; col: number; row: number; structureType: StructureType }
+  | { type: 'hazard_burn'; unitId: string; col: number; row: number; damage: number; killed: boolean }
+  | { type: 'reinforcement'; faction: Faction; col: number; row: number; unitType: UnitType }
+  | { type: 'chest_collected'; faction: Faction; col: number; row: number; rewardType: 'gold' | 'mana' | 'rally'; amount: number }
+  | { type: 'objective_progress'; message: string };
+
+export interface EnemyIntent {
+  unitId: string;
+  from: Coord;
+  dest: Coord;
+  target: Coord;
+  predictedDamage: number;
+}
 
 export type BuildActionKind =
   | 'barricade'

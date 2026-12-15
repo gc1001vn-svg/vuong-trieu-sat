@@ -798,3 +798,83 @@ export function runFullAiTurn(state: BattleState): { state: BattleState; actions
 
   return { state: cur, actions };
 }
+
+/**
+ * Exact danger zone (union of attackable coords from all reachable destinations)
+ * for every living opponent unit. Returns keys like "col,row".
+ */
+export function computeDangerZone(state: BattleState, threatFaction: Faction): Set<string> {
+  const threatKeys = new Set<string>();
+  const units = state.units.filter((u) => u.hp > 0 && u.faction === threatFaction);
+
+  for (const u of units) {
+    const cfg = UNIT_CONFIG[u.type];
+    const reachable = cfg.canMoveAndAttack
+      ? Array.from(getReachableTiles(state, u.id).keys()).map(parseCoord)
+      : [{ col: u.col, row: u.row }];
+
+    for (const pos of reachable) {
+      const minR = Math.max(0, pos.row - cfg.maxRange);
+      const maxR = Math.min(state.height - 1, pos.row + cfg.maxRange);
+      const minC = Math.max(0, pos.col - cfg.maxRange);
+      const maxC = Math.min(state.width - 1, pos.col + cfg.maxRange);
+      for (let r = minR; r <= maxR; r++) {
+        for (let c = minC; c <= maxC; c++) {
+          const dist = Math.abs(c - pos.col) + Math.abs(r - pos.row);
+          if (dist >= cfg.minRange && dist <= cfg.maxRange) {
+            threatKeys.add(`${c},${r}`);
+          }
+        }
+      }
+    }
+  }
+
+  return threatKeys;
+}
+
+/**
+ * Compute top telegraphed strike intents for enemy units so the player can anticipate
+ * incoming attacks and counter-position / knockback threats (Into the Breach style).
+ */
+export function computeEnemyIntents(state: BattleState): import('./types').EnemyIntent[] {
+  const intents: import('./types').EnemyIntent[] = [];
+  const enemies = state.units.filter((u) => u.hp > 0 && u.faction === 'enemy');
+  const playerUnits = state.units.filter((u) => u.hp > 0 && u.faction === 'player');
+  if (enemies.length === 0 || playerUnits.length === 0) return intents;
+
+  for (const enemy of enemies) {
+    const cfg = UNIT_CONFIG[enemy.type];
+    const reachable = cfg.canMoveAndAttack
+      ? Array.from(getReachableTiles(state, enemy.id).keys()).map(parseCoord)
+      : [{ col: enemy.col, row: enemy.row }];
+
+    let best: import('./types').EnemyIntent | null = null;
+    let bestScore = -Infinity;
+
+    for (const dest of reachable) {
+      for (const target of playerUnits) {
+        const dist = manhattan(dest, target);
+        if (dist < cfg.minRange || dist > cfg.maxRange) continue;
+        const preview = previewCombat(state, enemy.id, { col: target.col, row: target.row }, dest);
+        let score = preview.attackerDamage * 10 - preview.counterDamage * 4;
+        if (preview.targetHpAfter <= 0) score += 35;
+        if (target.type === 'commander') score += 20;
+        if (score > bestScore) {
+          bestScore = score;
+          best = {
+            unitId: enemy.id,
+            from: { col: enemy.col, row: enemy.row },
+            dest,
+            target: { col: target.col, row: target.row },
+            predictedDamage: preview.attackerDamage,
+          };
+        }
+      }
+    }
+
+    if (best) intents.push(best);
+  }
+
+  intents.sort((a, b) => b.predictedDamage - a.predictedDamage);
+  return intents.slice(0, 4);
+}

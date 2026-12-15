@@ -5,9 +5,15 @@ import {
   UNIT_CONFIG,
 } from './constants';
 import { applyXpAndRank } from './construction';
-import { clampMorale, getMoraleModifiers } from './morale';
-import { getStructureAt, getUnitAt, manhattan } from './pathfinding';
-import type { BattleState, CombatPreview, Coord, UnitState } from './types';
+import { checkDestroyFortsWin, clampMorale, getMoraleModifiers } from './morale';
+import { getStructureAt, getUnitAt, inBounds, manhattan } from './pathfinding';
+import type {
+  BattleState,
+  CombatPreview,
+  Coord,
+  KnockbackPreview,
+  UnitState,
+} from './types';
 
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
@@ -42,9 +48,173 @@ function isFlanking(state: BattleState, attacker: UnitState, targetCoord: Coord)
   );
 }
 
+export function evaluateCrit(
+  state: BattleState,
+  attacker: UnitState,
+  pos: Coord,
+  targetCoord: Coord,
+  isCounter: boolean,
+  hasMovedOverride?: boolean,
+): { isCrit: boolean; reason: string | null } {
+  if (isCounter) return { isCrit: false, reason: null };
+
+  const dist = manhattan(pos, targetCoord);
+  const tile = state.tiles[pos.row][pos.col];
+  const isCurrentTurnFaction = attacker.faction === state.currentFaction;
+  const movedThisTurn =
+    hasMovedOverride ??
+    ((isCurrentTurnFaction && attacker.moved) || pos.col !== attacker.col || pos.row !== attacker.row);
+
+  switch (attacker.type) {
+    case 'spearman': {
+      const hasPhalanxAlly = state.units.some(
+        (u) =>
+          u.hp > 0 &&
+          u.id !== attacker.id &&
+          u.faction === attacker.faction &&
+          u.type === 'spearman' &&
+          manhattan(u, pos) === 1,
+      );
+      return hasPhalanxAlly
+        ? { isCrit: true, reason: 'Trận Pháp Giáo (×1.35)' }
+        : { isCrit: false, reason: null };
+    }
+    case 'cavalry': {
+      const moveDist =
+        pos.col !== attacker.col || pos.row !== attacker.row
+          ? manhattan(attacker, pos)
+          : isCurrentTurnFaction
+            ? (attacker.lastMoveDist ?? 0)
+            : 0;
+      return moveDist >= 3
+        ? { isCrit: true, reason: 'Xung Kích ≥3 ô (×1.35)' }
+        : { isCrit: false, reason: null };
+    }
+    case 'archer': {
+      return !movedThisTurn
+        ? { isCrit: true, reason: 'Bắn Tỉa Tĩnh (×1.35)' }
+        : { isCrit: false, reason: null };
+    }
+    case 'swordsman': {
+      const nearCmd = hasCommanderAura(state, attacker, pos);
+      const onOwnStronghold =
+        tile.owner === attacker.faction && TERRAIN_CONFIG[tile.type].capturable;
+      return nearCmd || onOwnStronghold
+        ? { isCrit: true, reason: 'Hộ Vệ Hoàng Gia (×1.35)' }
+        : { isCrit: false, reason: null };
+    }
+    case 'mage': {
+      const arcaneGround =
+        tile.type === 'hill' || tile.type === 'forest' || tile.type === 'crystal_shrine';
+      return arcaneGround
+        ? { isCrit: true, reason: 'Tụ Khí Địa Hình (×1.35)' }
+        : { isCrit: false, reason: null };
+    }
+    case 'catapult': {
+      return dist >= 4
+        ? { isCrit: true, reason: 'Pháo Kích Tầm Xa (×1.35)' }
+        : { isCrit: false, reason: null };
+    }
+    case 'commander': {
+      const nearbyAllies = state.units.filter(
+        (u) =>
+          u.hp > 0 &&
+          u.id !== attacker.id &&
+          u.faction === attacker.faction &&
+          manhattan(u, pos) <= 2,
+      ).length;
+      return nearbyAllies >= 2
+        ? { isCrit: true, reason: 'Uy Lực Thống Soái (×1.35)' }
+        : { isCrit: false, reason: null };
+    }
+  }
+}
+
+function findPincerAlly(
+  state: BattleState,
+  attacker: UnitState,
+  pos: Coord,
+  defender: UnitState,
+): { allyId: string; damage: number } | null {
+  if (manhattan(pos, defender) !== 1) return null;
+  const oppCol = defender.col * 2 - pos.col;
+  const oppRow = defender.row * 2 - pos.row;
+  if (!inBounds(state, oppCol, oppRow)) return null;
+
+  const ally = getUnitAt(state, oppCol, oppRow);
+  if (!ally || ally.id === attacker.id || ally.faction !== attacker.faction || ally.type === 'catapult') {
+    return null;
+  }
+  return {
+    allyId: ally.id,
+    damage: Math.max(1, Math.round(ally.atk * 0.35)),
+  };
+}
+
+function evaluateKnockback(
+  state: BattleState,
+  attacker: UnitState,
+  pos: Coord,
+  defender: UnitState,
+  isCrit: boolean,
+): KnockbackPreview | null {
+  const canPush =
+    (attacker.type === 'cavalry' && isCrit) ||
+    attacker.type === 'catapult' ||
+    (attacker.type === 'commander' && isCrit);
+  if (!canPush) return null;
+
+  const dx = defender.col - pos.col;
+  const dy = defender.row - pos.row;
+  if (dx === 0 && dy === 0) return null;
+
+  const stepCol = Math.abs(dx) >= Math.abs(dy) ? Math.sign(dx) : 0;
+  const stepRow = Math.abs(dy) > Math.abs(dx) ? Math.sign(dy) : 0;
+  const to: Coord = { col: defender.col + stepCol, row: defender.row + stepRow };
+  const from: Coord = { col: defender.col, row: defender.row };
+
+  if (!inBounds(state, to.col, to.row)) {
+    return { from, to, outcome: 'wall_slam', bonusDamage: 2 };
+  }
+
+  const destTile = state.tiles[to.row][to.col];
+  if (destTile.type === 'river') {
+    return { from, to, outcome: 'hazard_slam', bonusDamage: 3 };
+  }
+
+  if (
+    destTile.type === 'mountain' ||
+    destTile.type === 'citadel' ||
+    destTile.type === 'barracks' ||
+    destTile.type === 'war_fortress'
+  ) {
+    return { from, to, outcome: 'wall_slam', bonusDamage: 2 };
+  }
+
+  const destStruct = getStructureAt(state, to.col, to.row);
+  if (destStruct && (destStruct.type !== 'barricade' || destStruct.owner !== defender.faction)) {
+    return { from, to, outcome: 'wall_slam', bonusDamage: 2 };
+  }
+
+  const blocker = getUnitAt(state, to.col, to.row);
+  if (blocker) {
+    return {
+      from,
+      to,
+      outcome: 'unit_slam',
+      bonusDamage: 2,
+      collidedUnitId: blocker.id,
+    };
+  }
+
+  const fireBonus = destTile.hazard === 'fire' ? 2 : 0;
+  return { from, to, outcome: 'pushed', bonusDamage: fireBonus };
+}
+
 function computeTerrainDefenseForUnit(state: BattleState, defender: UnitState): number {
   const tile = state.tiles[defender.row][defender.col];
   let def = TERRAIN_CONFIG[tile.type].defBonus;
+  if (tile.hazard === 'ice') def -= 0.1;
   const armory = state.armory[defender.faction];
 
   const structure = getStructureAt(state, defender.col, defender.row);
@@ -68,7 +238,8 @@ function calculateUnitVsUnitDamage(
   attackerHp: number,
   defender: UnitState,
   isCounter: boolean,
-): { damage: number; matchupMult: number; terrainDef: number } {
+  hasMovedOverride?: boolean,
+): { damage: number; matchupMult: number; terrainDef: number; isCrit: boolean; critReason: string | null } {
   const armoryAtk = state.armory[attacker.faction];
   const hpFactor = 0.5 + 0.5 * (attackerHp / attacker.maxHp);
   const matchupMult = getMatchupMultiplier(attacker.type, defender.type);
@@ -90,8 +261,18 @@ function calculateUnitVsUnitDamage(
   const flanking = !isCounter && isFlanking(state, attacker, defender) ? 1.1 : 1.0;
   const forgeAtk = hasFieldForgeAura(state, attacker.faction, attackerPos) ? 1.15 : 1.0;
   const spellBuff = 1.0 + attacker.atkBuffBonus;
+  const crit = evaluateCrit(
+    state,
+    attacker,
+    attackerPos,
+    { col: defender.col, row: defender.row },
+    isCounter,
+    hasMovedOverride,
+  );
+  const critMult = crit.isCrit ? 1.35 : 1.0;
 
-  const situationalMult = cmdAura * hillBonus * vetAtk * flanking * forgeAtk * moraleAtk * spellBuff;
+  const situationalMult =
+    cmdAura * hillBonus * vetAtk * flanking * forgeAtk * moraleAtk * spellBuff * critMult;
   const rawAtk = attacker.atk * hpFactor * matchupMult * situationalMult * (isCounter ? 0.75 : 1.0);
 
   const isMage = attacker.type === 'mage';
@@ -105,7 +286,7 @@ function calculateUnitVsUnitDamage(
     defender.def * pierce * 0.08 + terrainDef * pierce + vetDef + moraleDef + forgeDef;
   const damage = Math.max(1, Math.round(rawAtk * (1 - clamp(effDef, -0.15, 0.7))));
 
-  return { damage, matchupMult, terrainDef };
+  return { damage, matchupMult, terrainDef, isCrit: crit.isCrit, critReason: crit.reason };
 }
 
 export function previewCombat(
@@ -119,25 +300,43 @@ export function previewCombat(
     throw new Error(`Attacker ${attackerId} not found`);
   }
   const pos = attackerPos ?? { col: attacker.col, row: attacker.row };
+  const isCurrentTurnFaction = attacker.faction === state.currentFaction;
+  const hasMovedOverride = attackerPos
+    ? attackerPos.col !== attacker.col ||
+      attackerPos.row !== attacker.row ||
+      (isCurrentTurnFaction && attacker.moved)
+    : isCurrentTurnFaction && attacker.moved;
   const dist = manhattan(pos, targetCoord);
 
   // Unit-first targeting (Review Focus #2: friendly unit standing on barricade is hit first)
   const targetUnit = getUnitAt(state, targetCoord.col, targetCoord.row);
   if (targetUnit && targetUnit.faction !== attacker.faction) {
-    const { damage, matchupMult, terrainDef } = calculateUnitVsUnitDamage(
+    const { damage, matchupMult, terrainDef, isCrit, critReason } = calculateUnitVsUnitDamage(
       state,
       attacker,
       pos,
       attacker.hp,
       targetUnit,
       false,
+      hasMovedOverride,
     );
-    const targetHpAfter = Math.max(0, targetUnit.hp - damage);
+
+    const pincer = findPincerAlly(state, attacker, pos, targetUnit);
+    const pincerDamage = pincer?.damage ?? 0;
+
+    // Knockback applies if target survives initial hit or collides
+    const preKbHp = Math.max(0, targetUnit.hp - damage - pincerDamage);
+    const knockback = preKbHp > 0 ? evaluateKnockback(state, attacker, pos, targetUnit, isCrit) : null;
+    const kbDamage = knockback?.bonusDamage ?? 0;
+
+    const totalAttackerDamage = damage + pincerDamage + kbDamage;
+    const targetHpAfter = Math.max(0, targetUnit.hp - totalAttackerDamage);
 
     const defCfg = UNIT_CONFIG[targetUnit.type];
     const canCounter =
       targetHpAfter > 0 &&
       defCfg.canCounter &&
+      (!knockback || knockback.outcome !== 'pushed') &&
       dist >= defCfg.minRange &&
       dist <= defCfg.maxRange;
 
@@ -162,7 +361,7 @@ export function previewCombat(
       targetType: 'unit',
       targetUnitId: targetUnit.id,
       targetStructureId: null,
-      attackerDamage: damage,
+      attackerDamage: totalAttackerDamage,
       counterDamage,
       attackerHpBefore: attacker.hp,
       attackerHpAfter,
@@ -176,6 +375,11 @@ export function previewCombat(
       terrainDefPct: Math.round(terrainDef * 100),
       attackerMoraleTier: getMoraleModifiers(attacker.morale).tier,
       defenderMoraleTier: getMoraleModifiers(targetUnit.morale).tier,
+      isCrit,
+      critReason,
+      pincerAllyId: pincer?.allyId ?? null,
+      pincerDamage,
+      knockback,
     };
   }
 
@@ -286,6 +490,34 @@ export function executeAttack(
       defender.morale = clampMorale(defender.morale - 10);
     }
 
+    // Pincer ally XP & bonus rage
+    if (preview.pincerAllyId && preview.pincerDamage && preview.pincerDamage > 0) {
+      const ally = next.units.find((u) => u.id === preview.pincerAllyId && u.hp > 0);
+      if (ally) {
+        const allyXp = applyXpAndRank(ally, 10);
+        Object.assign(ally, allyXp.unit);
+      }
+      grantRage(next, attacker.faction, 5);
+    }
+
+    // Knockback unit collision damage & displacement
+    if (preview.knockback?.collidedUnitId) {
+      const blocker = next.units.find((u) => u.id === preview.knockback!.collidedUnitId && u.hp > 0);
+      if (blocker) {
+        const minHp = blocker.type === 'commander' ? 1 : 0;
+        blocker.hp = Math.max(minHp, blocker.hp - 1);
+        if (blocker.hp <= 0) {
+          if (blocker.faction === 'player') next.playerLosses += 1;
+          else next.enemyLosses += 1;
+          const bTile = next.tiles[blocker.row][blocker.col];
+          if (bTile.capturingUnitId === blocker.id) {
+            bTile.capturePoints = bTile.maxCapturePoints;
+            bTile.capturingUnitId = null;
+          }
+        }
+      }
+    }
+
     if (defender.hp <= 0) {
       killedUnit = true;
       grantRage(next, attacker.faction, 15);
@@ -304,34 +536,46 @@ export function executeAttack(
         next.winner = attacker.faction;
         next.winReason = 'commander_defeated';
       }
-    } else if (preview.canCounter) {
-      attacker.hp = preview.attackerHpAfter;
-      grantRage(next, defender.faction, 10);
-
-      if (attacker.hp <= 0) {
-        grantRage(next, defender.faction, 15);
-        if (attacker.faction === 'player') next.playerLosses += 1;
-        else next.enemyLosses += 1;
-
-        const tile = next.tiles[attacker.row][attacker.col];
-        if (tile.capturingUnitId === attacker.id) {
-          tile.capturePoints = tile.maxCapturePoints;
-          tile.capturingUnitId = null;
+    } else {
+      if (preview.knockback?.outcome === 'pushed') {
+        const prevTile = next.tiles[defender.row][defender.col];
+        if (prevTile.capturingUnitId === defender.id) {
+          prevTile.capturePoints = prevTile.maxCapturePoints;
+          prevTile.capturingUnitId = null;
         }
-
-        applyKillMoraleRipple(next, defender, { col: attacker.col, row: attacker.row });
-
-        if (attacker.type === 'commander') {
-          next.winner = defender.faction;
-          next.winReason = 'commander_defeated';
-        }
+        defender.col = preview.knockback.to.col;
+        defender.row = preview.knockback.to.row;
       }
 
-      // Defender XP
-      const defXp = applyXpAndRank(defender, preview.defenderXpGain);
-      Object.assign(defender, defXp.unit);
-      if (defender.type === 'commander' && defender.faction === 'player') {
-        next.playerCommanderXpEarned += preview.defenderXpGain;
+      if (preview.canCounter) {
+        attacker.hp = preview.attackerHpAfter;
+        grantRage(next, defender.faction, 10);
+
+        if (attacker.hp <= 0) {
+          grantRage(next, defender.faction, 15);
+          if (attacker.faction === 'player') next.playerLosses += 1;
+          else next.enemyLosses += 1;
+
+          const tile = next.tiles[attacker.row][attacker.col];
+          if (tile.capturingUnitId === attacker.id) {
+            tile.capturePoints = tile.maxCapturePoints;
+            tile.capturingUnitId = null;
+          }
+
+          applyKillMoraleRipple(next, defender, { col: attacker.col, row: attacker.row });
+
+          if (attacker.type === 'commander') {
+            next.winner = defender.faction;
+            next.winReason = 'commander_defeated';
+          }
+        }
+
+        // Defender XP
+        const defXp = applyXpAndRank(defender, preview.defenderXpGain);
+        Object.assign(defender, defXp.unit);
+        if (defender.type === 'commander' && defender.faction === 'player') {
+          next.playerCommanderXpEarned += preview.defenderXpGain;
+        }
       }
     }
 
@@ -377,6 +621,8 @@ export function executeAttack(
 
   next.units = next.units.filter((u) => u.hp > 0);
   next.structures = next.structures.filter((s) => s.hp > 0);
+
+  checkDestroyFortsWin(next);
 
   return { state: next, preview, killedUnit, destroyedStructure, promoted };
 }

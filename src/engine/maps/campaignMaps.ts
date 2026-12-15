@@ -3,10 +3,13 @@ import type {
   ArmoryState,
   Difficulty,
   Faction,
+  MissionObjective,
   MissionUnlockConfig,
   Owner,
+  ReinforcementWave,
   StructureState,
   StructureType,
+  SupplyChest,
   TileState,
   TileType,
   UnitState,
@@ -46,6 +49,9 @@ export interface CampaignMissionDef {
   tiles: TileState[][];
   structures: StructurePlacement[];
   units: UnitPlacement[];
+  objective?: MissionObjective;
+  supplyChests?: SupplyChest[];
+  reinforcements?: ReinforcementWave[];
 }
 
 export function getMissionUnlocks(missionIndex: number): MissionUnlockConfig {
@@ -643,6 +649,124 @@ export const CAMPAIGN_MISSIONS: CampaignMissionDef[] = [
     ],
   },
 ];
+
+function findFreeChestTile(m: CampaignMissionDef, preferCol: number, preferRow: number): { col: number; row: number } {
+  let best: { col: number; row: number; dist: number } | null = null;
+  for (let r = 0; r < m.height; r++) {
+    for (let c = 0; c < m.width; c++) {
+      const t = m.tiles[r][c];
+      if (t.type !== 'plains' && t.type !== 'road' && t.type !== 'forest' && t.type !== 'hill') continue;
+      if (m.structures.some((s) => s.col === c && s.row === r)) continue;
+      if (m.units.some((u) => u.col === c && u.row === r)) continue;
+      const dist = Math.abs(c - preferCol) + Math.abs(r - preferRow);
+      if (!best || dist < best.dist) best = { col: c, row: r, dist };
+    }
+  }
+  return best ? { col: best.col, row: best.row } : { col: preferCol, row: preferRow };
+}
+
+function findEnemyCitadelOrBarracks(m: CampaignMissionDef): { col: number; row: number } {
+  for (let r = 0; r < m.height; r++) {
+    for (let c = 0; c < m.width; c++) {
+      const t = m.tiles[r][c];
+      if (t.owner === 'enemy' && (t.type === 'citadel' || t.type === 'barracks')) {
+        return { col: c, row: r };
+      }
+    }
+  }
+  return { col: m.width - 2, row: 1 };
+}
+
+for (const m of CAMPAIGN_MISSIONS) {
+  const midC = Math.floor(m.width / 2);
+  const midR = Math.floor(m.height / 2);
+  const shrines: Array<{ col: number; row: number }> = [];
+  let hasEnemyFort = m.structures.some((s) => s.owner === 'enemy' && s.type === 'watchtower');
+  for (let r = 0; r < m.height; r++) {
+    for (let c = 0; c < m.width; c++) {
+      if (m.tiles[r][c].type === 'crystal_shrine') shrines.push({ col: c, row: r });
+      if (m.tiles[r][c].owner === 'enemy' && m.tiles[r][c].type === 'war_fortress') hasEnemyFort = true;
+    }
+  }
+  const enemySpawn = findEnemyCitadelOrBarracks(m);
+  const c1 = findFreeChestTile(m, midC, midR);
+  const c2 = findFreeChestTile(m, Math.max(1, midC - 2), Math.min(m.height - 2, midR + 1));
+
+  if (m.index === 0) {
+    m.objective = { type: 'conquer', label: 'Chiếm Thành Địch hoặc hạ Tướng Địch' };
+    m.supplyChests = [{ id: 'chest_m1_1', col: c1.col, row: c1.row, rewardType: 'gold', amount: 150 }];
+  } else if (m.index === 1) {
+    m.objective = { type: 'survive', label: 'Cố thủ 6 lượt (hoặc diệt Tướng địch)', surviveTurns: 6 };
+    m.supplyChests = [{ id: 'chest_m2_1', col: c1.col, row: c1.row, rewardType: 'mana', amount: 25 }];
+    m.reinforcements = [
+      { id: 'wave_m2_1', turn: 3, faction: 'enemy', units: [{ type: 'swordsman', ...enemySpawn }, { type: 'spearman', ...enemySpawn }] },
+      { id: 'wave_m2_2', turn: 5, faction: 'enemy', units: [{ type: 'cavalry', ...enemySpawn }, { type: 'archer', ...enemySpawn }] },
+    ];
+  } else if (m.index === 2) {
+    const pts = shrines.slice(0, 2);
+    m.objective = { type: 'hold_points', label: `Giữ ${pts.length} Đền Ma Tinh trong 2 lượt`, targetPoints: pts, holdTurnsRequired: 2, holdCounter: 0 };
+    m.supplyChests = [{ id: 'chest_m3_1', col: c1.col, row: c1.row, rewardType: 'rally', amount: 3 }];
+    m.reinforcements = [
+      { id: 'wave_m3_1', turn: 4, faction: 'enemy', units: [{ type: 'mage', ...enemySpawn }, { type: 'swordsman', ...enemySpawn }] },
+    ];
+  } else if (m.index === 3) {
+    m.objective = hasEnemyFort
+      ? { type: 'destroy_forts', label: 'Phá Tháp Canh Hẻm Núi (hoặc diệt Tướng)' }
+      : { type: 'conquer', label: 'Đột phá Thành Địch hoặc hạ Tướng Địch' };
+    m.supplyChests = [{ id: 'chest_m4_1', col: c1.col, row: c1.row, rewardType: 'gold', amount: 200 }];
+    m.reinforcements = [
+      { id: 'wave_m4_1', turn: 4, faction: 'enemy', units: [{ type: 'cavalry', ...enemySpawn }, { type: 'spearman', ...enemySpawn }] },
+    ];
+  } else if (m.index === 4) {
+    const pts = shrines.slice(0, 2);
+    m.objective = { type: 'hold_points', label: `Chiếm giữ ${pts.length} Đền Ma Tinh (2 lượt)`, targetPoints: pts, holdTurnsRequired: 2, holdCounter: 0 };
+    m.supplyChests = [{ id: 'chest_m5_1', col: c1.col, row: c1.row, rewardType: 'mana', amount: 30 }];
+    m.reinforcements = [
+      { id: 'wave_m5_1', turn: 4, faction: 'enemy', units: [{ type: 'catapult', ...enemySpawn }, { type: 'spearman', ...enemySpawn }] },
+    ];
+  } else if (m.index === 5) {
+    m.objective = { type: 'survive', label: 'Phòng thủ 7 lượt trước đợt công thành', surviveTurns: 7 };
+    m.supplyChests = [{ id: 'chest_m6_1', col: c1.col, row: c1.row, rewardType: 'rally', amount: 4 }];
+    m.reinforcements = [
+      { id: 'wave_m6_1', turn: 3, faction: 'enemy', units: [{ type: 'catapult', ...enemySpawn }, { type: 'swordsman', ...enemySpawn }] },
+      { id: 'wave_m6_2', turn: 5, faction: 'enemy', units: [{ type: 'mage', ...enemySpawn }, { type: 'cavalry', ...enemySpawn }] },
+    ];
+  } else if (m.index === 6) {
+    const pts = shrines.slice(0, 2);
+    m.objective = { type: 'hold_points', label: `Chiếm giữ ${pts.length} Đền Ma Tinh (2 lượt)`, targetPoints: pts, holdTurnsRequired: 2, holdCounter: 0 };
+    m.supplyChests = [{ id: 'chest_m7_1', col: c1.col, row: c1.row, rewardType: 'gold', amount: 200 }];
+    m.reinforcements = [
+      { id: 'wave_m7_1', turn: 4, faction: 'enemy', units: [{ type: 'cavalry', ...enemySpawn, rank: 1 }, { type: 'mage', ...enemySpawn }] },
+    ];
+  } else if (m.index === 7) {
+    m.objective = hasEnemyFort
+      ? { type: 'destroy_forts', label: 'Đánh sập Hắc Tháp & Pháo Đài địch' }
+      : { type: 'conquer', label: 'Công phá Thành Địch hoặc diệt Tướng' };
+    m.supplyChests = [
+      { id: 'chest_m8_1', col: c1.col, row: c1.row, rewardType: 'gold', amount: 200 },
+      { id: 'chest_m8_2', col: c2.col, row: c2.row, rewardType: 'mana', amount: 30 },
+    ];
+    m.reinforcements = [
+      { id: 'wave_m8_1', turn: 4, faction: 'enemy', units: [{ type: 'cavalry', ...enemySpawn, rank: 1 }, { type: 'catapult', ...enemySpawn }] },
+    ];
+  } else if (m.index === 8) {
+    m.objective = { type: 'conquer', label: 'Chọc thủng Cửa Ngõ — Chiếm Thành Địch' };
+    m.supplyChests = [{ id: 'chest_m9_1', col: c1.col, row: c1.row, rewardType: 'rally', amount: 4 }];
+    m.reinforcements = [
+      { id: 'wave_m9_1', turn: 5, faction: 'enemy', units: [{ type: 'mage', ...enemySpawn, rank: 1 }, { type: 'spearman', ...enemySpawn, rank: 1 }] },
+    ];
+  } else {
+    m.objective = { type: 'conquer', label: 'Tổng công thành — Chiếm Đế Đô Sắt' };
+    m.supplyChests = [
+      { id: 'chest_m10_1', col: c1.col, row: c1.row, rewardType: 'gold', amount: 250 },
+      { id: 'chest_m10_2', col: c2.col, row: c2.row, rewardType: 'mana', amount: 35 },
+    ];
+    m.reinforcements = [
+      { id: 'wave_m10_1', turn: 4, faction: 'enemy', units: [{ type: 'cavalry', ...enemySpawn, rank: 1 }, { type: 'mage', ...enemySpawn, rank: 1 }] },
+      { id: 'wave_m10_2', turn: 7, faction: 'enemy', units: [{ type: 'catapult', ...enemySpawn, rank: 1 }, { type: 'spearman', ...enemySpawn, rank: 2 }] },
+    ];
+  }
+}
 
 export function buildStructureFromPlacement(id: string, p: StructurePlacement, armory: ArmoryState): StructureState {
   const cfg = STRUCTURE_CONFIG[p.type];
